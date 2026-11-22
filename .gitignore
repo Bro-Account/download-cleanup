@@ -1,0 +1,13 @@
+# Build output
+native-host/bin/
+native-host/obj/
+published-host/
+
+# Local-only material: personal settings backups, chat exports, and
+# superseded file-version snapshots (git history replaces the snapshots)
+private/
+history/
+
+# Superseded documentation snapshots kept outside the repository
+docs/*-old*.md
+docs/response.md

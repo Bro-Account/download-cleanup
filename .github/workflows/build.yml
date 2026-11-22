@@ -1,0 +1,70 @@
+# Continuous build for the native helper. Builds the single-file
+# executable for all supported platforms and uploads them as workflow
+# artifacts. Publishing a release happens on version tags (release.yml).
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  win-x64:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish win-x64
+        run: dotnet publish native-host/DownloadCleanup.Host.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -o publish/win-x64
+
+      - name: Upload win-x64
+        uses: actions/upload-artifact@v7
+        with:
+          name: win-x64
+          path: publish/win-x64/DownloadCleanup.Host.exe
+          if-no-files-found: error
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up .NET SDK
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Publish linux-x64
+        run: dotnet publish native-host/DownloadCleanup.Host.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true -o publish/linux-x64
+
+      - name: Publish linux-arm64
+        run: dotnet publish native-host/DownloadCleanup.Host.csproj -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true -o publish/linux-arm64
+
+      - name: Upload linux-x64
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-x64
+          path: publish/linux-x64/DownloadCleanup.Host
+          if-no-files-found: error
+
+      - name: Upload linux-arm64
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-arm64
+          path: publish/linux-arm64/DownloadCleanup.Host
+          if-no-files-found: error

@@ -1,0 +1,225 @@
+:root {
+  color-scheme: light dark;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  min-width: 620px;
+  background: Canvas;
+  color: CanvasText;
+}
+
+header {
+  display: flex;
+  justify-content: space-between;
+  align-items: start;
+  gap: 1rem;
+  padding: 1.25rem 1.5rem;
+  border-bottom: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+}
+
+h1 {
+  margin: 0;
+  font-size: 1.3rem;
+}
+
+h2 {
+  margin: 0 0 1rem;
+  font-size: 1.05rem;
+}
+
+p {
+  margin: 0.4rem 0;
+}
+
+main {
+  padding: 1rem 1.5rem 2rem;
+}
+
+.card,
+.empty-state {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, CanvasText 18%, transparent);
+  border-radius: 0.6rem;
+  background: color-mix(in srgb, Canvas 94%, CanvasText 6%);
+}
+
+.card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.card-header h2 {
+  margin: 0;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: 9rem 1fr;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.field-label {
+  color: color-mix(in srgb, CanvasText 65%, transparent);
+}
+
+code {
+  overflow-wrap: anywhere;
+}
+
+.explanation {
+  color: color-mix(in srgb, CanvasText 72%, transparent);
+  font-size: 0.92rem;
+}
+
+.candidate-list {
+  margin-top: 1rem;
+}
+
+.candidate-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.9rem 0;
+  border-top: 1px solid color-mix(in srgb, CanvasText 12%, transparent);
+}
+
+.version {
+  display: block;
+  margin-top: 0.15rem;
+  color: color-mix(in srgb, CanvasText 60%, transparent);
+  font-size: 0.85rem;
+}
+
+button {
+  padding: 0.45rem 0.7rem;
+  border: 1px solid color-mix(in srgb, CanvasText 25%, transparent);
+  border-radius: 0.35rem;
+  cursor: pointer;
+  background: ButtonFace;
+  color: ButtonText;
+}
+
+button:hover:not(:disabled) {
+  filter: brightness(0.95);
+}
+
+button.secondary {
+  opacity: 0.84;
+}
+
+button.danger {
+  background: #b42318;
+  border-color: #b42318;
+  color: #ffffff;
+  font-weight: 650;
+}
+
+button.danger:hover:not(:disabled) {
+  background: #8f1c13;
+  border-color: #8f1c13;
+}
+
+.deleted {
+  color: #198754;
+  font-weight: 600;
+}
+
+.message {
+  margin-top: 1rem;
+  color: #198754;
+}
+
+.message.error {
+  color: #c62828;
+}
+
+button.open {
+  background: #197a3d;
+  border-color: #197a3d;
+  color: #ffffff;
+  font-weight: 650;
+}
+
+button.open:hover:not(:disabled) {
+  background: #12612f;
+  border-color: #12612f;
+}
+
+button:disabled {
+  cursor: not-allowed;
+  opacity: 0.42;
+}
+
+.card.is-new {
+  outline: 2px solid color-mix(in srgb, #3b82f6 55%, transparent);
+  outline-offset: 2px;
+}
+
+.candidate-actions,
+.card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  min-width: 180px;
+}
+
+.card-actions {
+  margin-top: 1rem;
+}
+
+.always-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+  color: color-mix(in srgb, CanvasText 82%, transparent);
+  font-size: 0.92rem;
+}
+
+.always-option input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #b42318;
+}
+
+.always-option input:disabled {
+  cursor: not-allowed;
+}
+
+.field-with-action {
+  grid-template-columns: 9rem minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.file-action {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.always-option {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+  margin-left: 9.75rem;
+  color: color-mix(in srgb, CanvasText 82%, transparent);
+  font-size: 0.92rem;
+}
+
+.always-option input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: #b42318;
+}

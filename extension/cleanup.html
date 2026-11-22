@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Download Cleanup</title>
+    <link rel="stylesheet" href="cleanup.css" />
+  </head>
+
+  <body>
+    <header>
+      <div>
+        <h1>Download Cleanup</h1>
+        <p id="summary">Loading review queue…</p>
+      </div>
+
+      <button id="settingsButton" class="secondary">
+        Settings
+      </button>
+    </header>
+
+    <main id="queue"></main>
+
+    <template id="emptyTemplate">
+      <section class="empty-state">
+        <h2>No downloads need review</h2>
+        <p>
+          Completed downloads in configured directories will appear here when
+          matching files are found.
+        </p>
+      </section>
+    </template>
+
+    <script src="cleanup.js"></script>
+  </body>
+</html>

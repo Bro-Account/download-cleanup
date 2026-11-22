@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Download Cleanup",
+  "version": "0.1.0",
+  "description": "Review and remove replaced downloads from configured folders.",
+  "minimum_chrome_version": "102",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAoEcHyIvBi7iV6j1mD3sHJTssaKmaAjIoFFkqDYD/L9HS1J1DJZB/mqGm1jls2WujqOy0oPlBRDkaodWe25T4ZWIhuKSFop9SJTlj31aOgWhljq1OOhi/wK17ZV9x//QX34p8e0DPPUA8LtPGXLuWjxY5XXcXOkETNmv5DwwmqFeMqXm+i/RWCNou6bTlwmJ10CtExwCpnWnrggLGrNkKUOcGYP8lDmIEs4kTW2TWqIKNxzW9IzOTfS6Xocgjuk6plS7qrPt0O2CThZjVcGA0We1KHaS66prHnp0n1/CmB8VWdfqCIcZwInNGRcIAA2jjM6tmU6dwxIBTyHaBXhELKQIDAQAB",
+  "permissions": [
+    "downloads",
+    "storage",
+    "nativeMessaging"
+  ],
+  "background": {
+    "service_worker": "service-worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "Open Download Cleanup"
+  },
+  "options_page": "options.html"
+}

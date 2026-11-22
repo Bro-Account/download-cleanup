@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Download Cleanup Settings</title>
+    <link rel="stylesheet" href="options.css" />
+  </head>
+
+  <body>
+    <header>
+      <div>
+        <h1>Download Cleanup Settings</h1>
+        <p>
+          Manage managed folders, archive extraction, and automatic cleanup
+          rules.
+        </p>
+      </div>
+    </header>
+
+    <main>
+      <section class="information">
+        <h2>Managed folders</h2>
+
+        <p>
+          Downloads are analyzed only inside these folders. The list is stored
+          in this extension and sent to the native helper with every request.
+        </p>
+
+        <p>
+          When no folders are configured here, the helper falls back to its
+          own configuration file:
+        </p>
+
+        <code>%LOCALAPPDATA%\DownloadCleanup\config.json</code>
+
+        <div id="managedDirectories"></div>
+
+        <form id="addDirectoryForm">
+          <label class="form-field">
+            <span>New folder</span>
+            <input
+              id="newManagedDirectory"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="D:\Downloads"
+            />
+          </label>
+
+          <label class="setting-toggle">
+            <input
+              id="newManagedDirectorySubdirectories"
+              type="checkbox"
+              checked
+            />
+            <span>Include subdirectories</span>
+          </label>
+
+          <div class="form-actions">
+            <button id="addManagedDirectoryButton" type="submit" disabled>
+              Add folder
+            </button>
+          </div>
+
+          <p id="directoryMessage" class="form-message" role="status"></p>
+        </form>
+      </section>
+
+      <section class="add-rule-card">
+        <h2>Archive extraction</h2>
+
+        <p class="form-help">
+          A completed archive that contains a single installer
+          (<code>.exe</code> or <code>.msi</code>) is extracted into the
+          download folder. The extracted installer inherits the archive's
+          modification time and is renamed when only the archive name contains
+          the version number. The archive is deleted afterwards. Archives that
+          contain folders or several files are left untouched.
+        </p>
+
+        <label class="setting-toggle">
+          <input id="archiveExtractionEnabled" type="checkbox" />
+          <span>
+            Extract archives that contain a single installer automatically
+          </span>
+        </label>
+
+        <label class="setting-toggle">
+          <input id="archiveLenient" type="checkbox" />
+          <span>
+            Also extract when the archive contains one installer plus
+            additional companion files
+          </span>
+        </label>
+
+        <label class="setting-toggle">
+          <input id="archiveAllow7Zip" type="checkbox" />
+          <span>
+            Also handle <code>.7z</code> and <code>.rar</code> archives when
+            7-Zip is installed
+          </span>
+        </label>
+      </section>
+
+      <section class="add-rule-card">
+        <h2>Add automatic cleanup rule</h2>
+
+        <p class="form-help">
+          Use one <code>&lt;version&gt;</code> placeholder for the numeric or
+          date-like component used to determine whether a file is older. Use
+          <code>&lt;variable&gt;</code> for other filename parts that may
+          change but must not affect version ordering.
+        </p>
+
+        <form id="addVersionedRuleForm">
+          <label class="form-field">
+            <span>Folder</span>
+            <input
+              id="newRuleDirectory"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="C:\Users\you\Documents\Downloads"
+              required
+            />
+          </label>
+
+          <label class="form-field">
+            <span>Filename pattern</span>
+            <input
+              id="newRulePattern"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="ffmpeg-&lt;version&gt;-git-&lt;variable&gt;-full_build.7z"
+              required
+            />
+          </label>
+
+          <p class="form-example">
+            Example:
+            <code>BetterbirdPortable-&lt;version&gt;esr-&lt;variable&gt;.en-US.win64.zip</code>
+          </p>
+
+          <div class="form-actions">
+            <button
+              id="saveVersionedRuleButton"
+              type="submit"
+              disabled
+            >
+              Save versioned cleanup rule
+            </button>
+          </div>
+
+          <p id="addRuleMessage" class="form-message" role="status"></p>
+        </form>
+      </section>
+
+      <section>
+        <div class="section-header">
+          <div>
+            <h2>Automatic cleanup rules</h2>
+            <p id="ruleSummary">Loading rules…</p>
+          </div>
+        </div>
+
+        <section class="rule-group">
+          <h3>Versioned cleanup rules</h3>
+          <p class="rule-group-help">
+            Deletes files with the same exact filename structure when their
+            <code>&lt;version&gt;</code> value is strictly older.
+          </p>
+
+          <div id="versionedRules"></div>
+        </section>
+
+        <section class="rule-group">
+          <h3>Stable filename replacement rules</h3>
+          <p class="rule-group-help">
+            Replaces an existing canonical filename when Brave saves a new
+            collision-name download such as <code>File (1).exe</code>.
+          </p>
+
+          <div id="stableRules"></div>
+        </section>
+      </section>
+
+      <section class="information">
+        <h2>Transfer settings</h2>
+
+        <p>
+          Export the managed folders, archive extraction settings, and
+          automatic rules as a JSON file, or import such a file on another
+          computer. Import replaces the rules and settings contained in
+          the file; the review queue is never transferred. A full storage
+          dump copied from the browser's DevTools console is also
+          accepted.
+        </p>
+
+        <p>
+          When moving to a computer with different folder paths, edit the
+          paths in the exported file first with a search and replace. Note
+          that backslashes are doubled inside JSON strings.
+        </p>
+
+        <div class="form-actions">
+          <button id="exportSettingsButton" type="button">
+            Export settings
+          </button>
+          <button id="importSettingsButton" type="button">
+            Import settings
+          </button>
+          <input
+            id="importSettingsFile"
+            type="file"
+            accept=".json,application/json"
+            hidden
+          />
+        </div>
+
+        <p id="transferMessage" class="form-message" role="status"></p>
+      </section>
+    </main>
+
+    <script src="options.js"></script>
+  </body>
+</html>
