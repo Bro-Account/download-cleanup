@@ -28,7 +28,9 @@ download-cleanup\
 │   ├── install-native-host.ps1   (Windows: prompts for the extension ID,
 │   │                               deploys the helper into %LOCALAPPDATA%,
 │   │                               registers Brave/Chrome/Edge; re-runnable)
-│   └── install-native-host.sh    (Linux: same for ~/.local/share)
+│   ├── install-native-host.sh    (Linux: same for ~/.local/share)
+│   ├── uninstall-native-host.ps1 (Windows: removes the local deployment)
+│   └── uninstall-native-host.sh  (Linux: same)
 │
 ├── .github\workflows\            (CI: builds all platforms on push,
 │                                  releases on version tags)

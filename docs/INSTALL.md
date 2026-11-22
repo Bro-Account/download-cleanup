@@ -268,7 +268,7 @@ Removing it again:
 .\DownloadCleanup.Host.exe uninstall
 ```
 
-This removes the browser registrations, the generated manifest, and the deployed files. The helper's own `config.json` and `audit.log` (user data) are kept.
+This removes the browser registrations, the generated manifest, and the deployed files. The helper's own `config.json` and `audit.log` (user data) are kept. The same cleanup is available without the executable: `installer\uninstall-native-host.ps1` (Windows) or `installer\uninstall-native-host.sh` (Linux). Remove the extension itself afterwards on the browser's extensions page.
 
 Because the extension files are embedded into the executable at build time, shipping extension changes to end users requires rebuilding the helper and re-running `install`.
 
