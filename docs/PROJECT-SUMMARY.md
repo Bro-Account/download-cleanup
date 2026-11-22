@@ -115,14 +115,14 @@ FreeCommanderXE-64_setup957.exe
 
 Behavior when the extraction setting is enabled:
 
-1. The completed archive must be flat and contain exactly one installer (`.exe` or `.msi`). Any folder entry or nested path (a ZIP that wraps content in a folder, such as portable apps) disqualifies the archive; it is left untouched.
+1. The completed archive must contain exactly one installer (`.exe` or `.msi`). By default it must also be flat: any folder entry or nested path (a ZIP that wraps content in a folder, such as portable apps) disqualifies the archive; it is left untouched. The opt-in "subfolders" setting also accepts archives whose single installer sits inside folder entries.
 2. The installer is extracted into the download folder. If only the archive name carries the version (the installer name equals the archive name minus a version-like tail such as `957`), the extracted file is renamed to the archive base name plus the installer's extension. Archives whose installer name already carries the version (`PDFXVE11.zip` → `PDFXVE11.exe`) keep the inner name.
 3. The extracted installer inherits the archive's modification and creation time. The archive's modification time is the download time, which keeps sync providers and file managers sorting by download time correctly.
 4. The archive is deleted. The audit log records `extracted | <target> | archive=<path>`.
 5. The normal cleanup matching then runs against the extracted installer, so older versions next to it can be cleaned by rules or a card exactly as with regular downloads.
 6. The cleanup card's Open button points to the extracted (possibly renamed) installer, since the card is built from the extracted path. Cards show an "Extracted from" note.
 
-Strict mode (default) requires the archive to contain only the installer. A lenient setting in the extension Settings also accepts one installer plus flat companion files (for example a readme); only the installer is extracted.
+Strict mode (default) requires the archive to contain only the installer. A lenient setting in the extension Settings also accepts one installer plus flat companion files (for example a readme); only the installer is extracted. A separate subfolders setting accepts folder-wrapped archives while still requiring a single installer.
 
 Formats and fallback:
 
@@ -140,7 +140,7 @@ The Settings page (opened from the Download Cleanup window) supports:
 
 - viewing, enabling, disabling, and deleting rules;
 - editing the managed folders list, including a per-folder checkbox for whether subdirectories are included (default: included);
-- archive extraction settings (enabled, lenient companions, 7-Zip fallback);
+- archive extraction settings (enabled, lenient companions, 7-Zip fallback, subfolder-wrapped installers);
 - exporting the rules and settings to a JSON file and importing them again on another computer (the import also accepts a full DevTools storage dump from an older extension version).
 
 Rule types currently include:
@@ -266,7 +266,7 @@ HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.downloadclean
 - Installation is currently manual.
 - Unpacked extension IDs may differ across computers.
 - Only ZIP is supported without 7-Zip installed; `.7z`/`.rar` need 7-Zip and the corresponding setting.
-- Archive extraction only applies to flat archives with a single installer; folder-wrapped and multi-file archives are never touched.
+- Archive extraction only applies to archives with a single installer; multi-file archives are never touched, and folder-wrapped archives only with the opt-in subfolders setting.
 - Renaming only bridges a version-like tail between installer name and archive name; purely alphabetic differences are never renamed.
 
 ## Suggested future-chat prompt

@@ -9,7 +9,8 @@ const DEFAULT_SETTINGS = {
   managedDirectories: [],
   archiveExtraction: true,
   archiveLenient: false,
-  archiveAllow7Zip: true
+  archiveAllow7Zip: true,
+  archiveAllowSubfolders: false
 };
 
 // Serialize all read-modify-write operations on cleanupQueue. Without this,
@@ -100,7 +101,8 @@ async function handleCompletedDownload(download) {
     managedDirectories: settings.managedDirectories,
     archiveExtraction: settings.archiveExtraction,
     archiveLenient: settings.archiveLenient,
-    archiveAllow7Zip: settings.archiveAllow7Zip
+    archiveAllow7Zip: settings.archiveAllow7Zip,
+    archiveAllowSubfolders: settings.archiveAllowSubfolders
   });
 
   if (!scan.ok || !scan.card) {

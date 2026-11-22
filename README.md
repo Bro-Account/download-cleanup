@@ -14,9 +14,10 @@ rule.
   `<version>` placeholder) cleans future pairs automatically.
 - **Stable-name collisions** — `TeamViewer_Setup_x64 (1).exe` can replace
   `TeamViewer_Setup_x64.exe`.
-- **Archives with a single installer** — a flat `.zip` that contains exactly
+- **Archives with a single installer** — a `.zip` that contains exactly
   one `.exe`/`.msi` is unpacked, the installer inherits the archive name and
-  timestamp, and the archive is deleted. `.7z`/`.rar` work the same way when
+  timestamp, and the archive is deleted. An opt-in setting also accepts the
+  installer sitting inside a subfolder. `.7z`/`.rar` work the same way when
   7-Zip is installed.
 
 ## Safety model

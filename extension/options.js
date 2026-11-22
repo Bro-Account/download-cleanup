@@ -5,7 +5,8 @@ const DEFAULT_SETTINGS = {
   managedDirectories: [],
   archiveExtraction: true,
   archiveLenient: false,
-  archiveAllow7Zip: true
+  archiveAllow7Zip: true,
+  archiveAllowSubfolders: false
 };
 
 const versionedRulesElement = document.getElementById("versionedRules");
@@ -39,6 +40,10 @@ const archiveExtractionEnabledInput = document.getElementById(
 const archiveLenientInput = document.getElementById("archiveLenient");
 
 const archiveAllow7ZipInput = document.getElementById("archiveAllow7Zip");
+
+const archiveAllowSubfoldersInput = document.getElementById(
+  "archiveAllowSubfolders"
+);
 
 const addVersionedRuleForm = document.getElementById(
   "addVersionedRuleForm"
@@ -139,6 +144,13 @@ archiveLenientInput.addEventListener("change", () => {
 
 archiveAllow7ZipInput.addEventListener("change", () => {
   updateSetting("archiveAllow7Zip", archiveAllow7ZipInput.checked);
+});
+
+archiveAllowSubfoldersInput.addEventListener("change", () => {
+  updateSetting(
+    "archiveAllowSubfolders",
+    archiveAllowSubfoldersInput.checked
+  );
 });
 
 updateAddDirectoryButtonState();
@@ -652,11 +664,15 @@ async function renderSettings() {
 
   archiveLenientInput.checked = Boolean(settings.archiveLenient);
   archiveAllow7ZipInput.checked = Boolean(settings.archiveAllow7Zip);
+  archiveAllowSubfoldersInput.checked = Boolean(
+    settings.archiveAllowSubfolders
+  );
 
   const extractionDisabled = !archiveExtractionEnabledInput.checked;
 
   archiveLenientInput.disabled = extractionDisabled;
   archiveAllow7ZipInput.disabled = extractionDisabled;
+  archiveAllowSubfoldersInput.disabled = extractionDisabled;
 
   renderManagedDirectories(settings);
 }

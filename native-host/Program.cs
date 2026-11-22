@@ -347,7 +347,8 @@ internal static class Program
         return new ArchiveSettings(
             Enabled: IsTrue(request, "archiveExtraction"),
             Lenient: IsTrue(request, "archiveLenient"),
-            Allow7Zip: IsTrue(request, "archiveAllow7Zip")
+            Allow7Zip: IsTrue(request, "archiveAllow7Zip"),
+            AllowSubfolders: IsTrue(request, "archiveAllowSubfolders")
         );
     }
 
@@ -1433,7 +1434,8 @@ internal enum ArchiveOutcome
 internal sealed record ArchiveSettings(
     bool Enabled,
     bool Lenient,
-    bool Allow7Zip
+    bool Allow7Zip,
+    bool AllowSubfolders
 );
 
 internal sealed record ArchiveExtractionResult(
@@ -1459,10 +1461,12 @@ internal sealed record ArchiveEntry(
 /// <summary>
 /// Extracts completed download archives that contain a single installer.
 ///
-/// A qualifying archive must be flat: any folder structure (directory
-/// entries or nested file paths) disqualifies it, so a ZIP that wraps its
-/// content in a folder is never extracted. ZIP is handled natively through
-/// System.IO.Compression; 7z and RAR archives require an installed 7-Zip.
+/// By default a qualifying archive must be flat: any folder structure
+/// (directory entries or nested file paths) disqualifies it. The
+/// ArchiveSettings.AllowSubfolders option additionally accepts archives
+/// whose single installer sits inside folder entries. ZIP is handled
+/// natively through System.IO.Compression; 7z and RAR archives require an
+/// installed 7-Zip.
 /// </summary>
 internal static class ArchiveExtractor
 {
@@ -1522,11 +1526,11 @@ internal static class ArchiveExtractor
         try
         {
             var detection = isZip
-                ? DetectZipInstaller(archivePath, settings.Lenient)
+                ? DetectZipInstaller(archivePath, settings)
                 : DetectSevenZipInstaller(
                     archivePath,
                     sevenZipPath!,
-                    settings.Lenient
+                    settings
                 );
 
             if (detection.Error is not null)
@@ -1554,7 +1558,7 @@ internal static class ArchiveExtractor
 
     private static (string? Entry, string? Error) DetectZipInstaller(
         string archivePath,
-        bool lenient)
+        ArchiveSettings settings)
     {
         List<ArchiveEntry> entries;
 
@@ -1579,13 +1583,13 @@ internal static class ArchiveExtractor
             return (null, exception.Message);
         }
 
-        return DetectInstaller(entries, lenient);
+        return DetectInstaller(entries, settings);
     }
 
     private static (string? Entry, string? Error) DetectSevenZipInstaller(
         string archivePath,
         string sevenZipPath,
-        bool lenient)
+        ArchiveSettings settings)
     {
         string listing;
 
@@ -1601,42 +1605,72 @@ internal static class ArchiveExtractor
             return (null, exception.Message);
         }
 
-        return DetectInstaller(ParseSevenZipListing(listing), lenient);
+        return DetectInstaller(ParseSevenZipListing(listing), settings);
     }
 
     private static (string? Entry, string? Error) DetectInstaller(
         IReadOnlyList<ArchiveEntry> entries,
-        bool lenient)
+        ArchiveSettings settings)
     {
-        var fileEntries = new List<string>();
+        var fileEntries =
+            new List<(string EntryPath, string FileName)>();
 
         foreach (var entry in entries)
         {
-            // Any folder entry, even an empty one, means the archive carries
-            // folder structure and is left untouched.
+            // Any folder entry, even an empty one, means the archive
+            // carries folder structure. Those archives are only handled
+            // when the user opted in; the installer itself still has to
+            // be the only file.
             if (entry.IsDirectory)
             {
-                return (null, null);
+                if (!settings.AllowSubfolders)
+                {
+                    return (null, null);
+                }
+
+                continue;
             }
 
-            var name = entry.Name;
+            var entryPath = entry.Name;
 
-            // Nested or unsafe entry paths are never extracted; an archive
-            // relying on folder structure does not qualify either way.
-            if (name.Length == 0 ||
-                name.Contains('/') ||
-                name.Contains('\\') ||
-                HasUnsafeSegment(name) ||
-                name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            if (entryPath.Length == 0 || HasUnsafeSegment(entryPath))
             {
                 return (null, null);
             }
 
-            fileEntries.Add(name);
+            if (settings.AllowSubfolders)
+            {
+                // The installer is identified by its file name while the
+                // full entry path remains the extraction reference.
+                var fileName = GetEntryFileName(entryPath);
+
+                if (fileName.Length == 0 ||
+                    fileName.IndexOfAny(
+                        Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    return (null, null);
+                }
+
+                fileEntries.Add((entryPath, fileName));
+            }
+            else
+            {
+                // Flat mode: nested entry paths keep disqualifying the
+                // archive.
+                if (entryPath.Contains('/') ||
+                    entryPath.Contains('\\') ||
+                    entryPath.IndexOfAny(
+                        Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    return (null, null);
+                }
+
+                fileEntries.Add((entryPath, entryPath));
+            }
         }
 
         var installers = fileEntries
-            .Where(HasInstallerExtension)
+            .Where(item => HasInstallerExtension(item.FileName))
             .ToList();
 
         if (installers.Count != 1)
@@ -1644,12 +1678,24 @@ internal static class ArchiveExtractor
             return (null, null);
         }
 
-        if (!lenient && fileEntries.Count != 1)
+        if (!settings.Lenient && fileEntries.Count != 1)
         {
             return (null, null);
         }
 
-        return (installers[0], null);
+        return (installers[0].EntryPath, null);
+    }
+
+    private static string GetEntryFileName(string entryPath)
+    {
+        // Entry paths may use either separator regardless of the host
+        // platform, so split on both.
+        var normalized = entryPath.Replace('\\', '/');
+        var separatorIndex = normalized.LastIndexOf('/');
+
+        return separatorIndex < 0
+            ? normalized
+            : normalized[(separatorIndex + 1)..];
     }
 
     private static bool HasUnsafeSegment(string name)
@@ -1714,9 +1760,11 @@ internal static class ArchiveExtractor
                 "The archive does not have a parent directory."
             );
 
+        // The installer's file name drives the target name; the full entry
+        // path (subfolder mode) is only the extraction reference.
         var targetName = ComputeExtractedTargetName(
             Path.GetFileName(archivePath),
-            installerEntryName
+            GetEntryFileName(installerEntryName)
         );
 
         var targetPath = Path.Combine(archiveDirectory, targetName);
@@ -1807,7 +1855,12 @@ internal static class ArchiveExtractor
             );
         }
 
-        var destinationPath = Path.Combine(tempDirectory, entryName);
+        // Nested entry paths (subfolder mode) are extracted flat into the
+        // temporary directory; .NET does not create missing directories.
+        var destinationPath = Path.Combine(
+            tempDirectory,
+            GetEntryFileName(entryName)
+        );
 
         entry.ExtractToFile(destinationPath, overwrite: true);
 

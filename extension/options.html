@@ -76,7 +76,8 @@
           download folder. The extracted installer inherits the archive's
           modification time and is renamed when only the archive name contains
           the version number. The archive is deleted afterwards. Archives that
-          contain folders or several files are left untouched.
+          contain several files are left untouched; archives with folders need
+          the subfolder option below.
         </p>
 
         <label class="setting-toggle">
@@ -99,6 +100,14 @@
           <span>
             Also handle <code>.7z</code> and <code>.rar</code> archives when
             7-Zip is installed
+          </span>
+        </label>
+
+        <label class="setting-toggle">
+          <input id="archiveAllowSubfolders" type="checkbox" />
+          <span>
+            Also extract when the single installer sits inside a
+            subfolder
           </span>
         </label>
       </section>
