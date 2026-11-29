@@ -183,6 +183,7 @@ dotnet publish -c Release -r linux-arm64 --self-contained true \
 - Automatic rule results should create a cleanup-result card with an Open button.
 - Stable-name replacement can rename a file such as `Setup (1).exe` back to `Setup.exe`.
 - After such a rename, the browser's original Downloads-page Open action may point to the removed `(1)` name. Use the Open button in Download Cleanup instead.
+- If the extension cannot reach the native helper, its toolbar button shows a persistent red `!` badge and the service-worker console logs the underlying error. Re-run the installer, reload the extension, and retry; the badge clears automatically after the next successful native-host exchange. A normal scan that finds no cleanup card does not show the badge.
 
 ## Migrating rules and settings to a new extension ID
 

@@ -105,7 +105,17 @@ async function handleCompletedDownload(download) {
     archiveAllowSubfolders: settings.archiveAllowSubfolders
   });
 
-  if (!scan.ok || !scan.card) {
+  if (!scan.ok) {
+    if (!scan.nativeTransportError) {
+      await showNativeHostError(
+        scan.error || "The native helper could not scan this download."
+      );
+    }
+
+    return;
+  }
+
+  if (!scan.card) {
     return;
   }
 
@@ -489,14 +499,52 @@ async function dismissCard(cardId) {
 
 async function callNativeHost(message) {
   try {
-    return await chrome.runtime.sendNativeMessage(HOST_NAME, message);
+    const response = await chrome.runtime.sendNativeMessage(HOST_NAME, message);
+
+    if (!response || typeof response !== "object" || Array.isArray(response)) {
+      throw new Error("The native helper returned an invalid response.");
+    }
+
+    await clearNativeHostError();
+
+    return response;
   } catch (error) {
+    const detail =
+      "Could not communicate with the Download Cleanup native helper. " +
+      String(error.message || error);
+
+    await showNativeHostError(detail);
+
     return {
       ok: false,
-      error:
-        "Could not communicate with the Download Cleanup native helper. " +
-        String(error.message || error)
+      error: detail,
+      nativeTransportError: true
     };
+  }
+}
+
+async function showNativeHostError(detail) {
+  console.error(
+    `${detail} Re-run the Download Cleanup installer, then reload the extension.`
+  );
+
+  try {
+    await chrome.action.setBadgeBackgroundColor({ color: "#c62828" });
+    await chrome.action.setBadgeText({ text: "!" });
+    await chrome.action.setTitle({
+      title: "Download Cleanup: native helper unavailable"
+    });
+  } catch (error) {
+    console.error("Unable to update the Download Cleanup error badge:", error);
+  }
+}
+
+async function clearNativeHostError() {
+  try {
+    await chrome.action.setBadgeText({ text: "" });
+    await chrome.action.setTitle({ title: "Open Download Cleanup" });
+  } catch (error) {
+    console.error("Unable to clear the Download Cleanup error badge:", error);
   }
 }
 
