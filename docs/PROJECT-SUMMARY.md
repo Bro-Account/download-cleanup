@@ -1,6 +1,6 @@
 # Download Cleanup — Project Summary
 
-**Status date:** November 16, 2026  
+**Status date:** December 7, 2026  
 **Platform:** Windows and Linux (native helper is one shared C# codebase, published per platform)  
 **Browser:** Brave (Windows); any Chromium-based browser (Linux)  
 **Project type:** Manifest V3 Chromium extension plus a C# Native Messaging helper
@@ -118,7 +118,7 @@ Behavior when the extraction setting is enabled:
 1. The completed archive must contain exactly one installer (`.exe` or `.msi`). By default it must also be flat: any folder entry or nested path (a ZIP that wraps content in a folder, such as portable apps) disqualifies the archive; it is left untouched. The opt-in "subfolders" setting also accepts archives whose single installer sits inside folder entries.
 2. The installer is extracted into the download folder. If only the archive name carries the version (the installer name equals the archive name minus a version-like tail such as `957`), the extracted file is renamed to the archive base name plus the installer's extension. Archives whose installer name already carries the version (`PDFXVE11.zip` → `PDFXVE11.exe`) keep the inner name.
 3. The extracted installer inherits the archive's modification and creation time. The archive's modification time is the download time, which keeps sync providers and file managers sorting by download time correctly.
-4. The archive is deleted. The audit log records `extracted | <target> | archive=<path>`.
+4. The archive is deleted. The audit log records `extracted | <target> | archive=<path>`. If a file with the target name already exists, it is replaced only when it is not newer than the archive; a newer file is kept untouched, the archive stays in place, and an error card is shown.
 5. The normal cleanup matching then runs against the extracted installer, so older versions next to it can be cleaned by rules or a card exactly as with regular downloads.
 6. The cleanup card's Open button points to the extracted (possibly renamed) installer, since the card is built from the extracted path. Cards show an "Extracted from" note.
 
@@ -169,17 +169,17 @@ download-cleanup\
 ├── installer\
 │   ├── install-native-host.ps1   (Windows: prompts for the extension ID,
 │   │                               deploys the helper into %LOCALAPPDATA%,
-│   │                               registers Brave/Chrome/Edge; re-runnable)
+│   │                               registers Brave/Chrome/Chromium/Edge;
+│   │                               re-runnable)
 │   ├── install-native-host.sh    (Linux: same for ~/.local/share and
 │   │                               ~/.config/<browser> manifests)
-│
-├── published-host\
-│   ├── DownloadCleanup.Host.exe          (Windows, win-x64)
-│   ├── linux-arm64\DownloadCleanup.Host
-│   └── linux-x64\DownloadCleanup.Host
+│   ├── uninstall-native-host.ps1 (Windows: removes the local deployment)
+│   └── uninstall-native-host.sh  (Linux: same)
 │
 └── docs\
 ```
+
+Build output goes to `published-host\`, which is not committed.
 
 ## Key files and responsibilities
 
@@ -239,7 +239,7 @@ Windows: %LOCALAPPDATA%\DownloadCleanup\com.downloadcleanup.host.json
 Linux:   ~/.config/<browser>/NativeMessagingHosts/com.downloadcleanup.host.json
 ```
 
-The published single-file helper doubles as the end-user installer: `DownloadCleanup.Host.exe install` deploys the embedded extension and the host itself locally and registers every Chromium-based browser; `uninstall` removes it again.
+The published single-file helper doubles as the end-user installer: `DownloadCleanup.Host.exe install` (Windows) or `DownloadCleanup.Host install` (Linux) deploys the embedded extension and the host itself locally and registers every Chromium-based browser; `uninstall` removes it again.
 
 The Brave Native Messaging registration is under:
 
@@ -262,9 +262,7 @@ HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.downloadclean
 - Some filename formats may require general parser improvements.
 - Files with multiple independently changing fields may not match safely.
 - On Windows, opening files uses the shell association; on Linux it requires `xdg-open` (xdg-utils).
-- The extension part is browser-agnostic Chromium; the native helper supports Windows and Linux (arm64/x64). macOS is not supported.
-- Installation is currently manual.
-- Unpacked extension IDs may differ across computers.
+- The extension part is browser-agnostic Chromium; the native helper supports Windows (x64) and Linux (x64/arm64). macOS is not supported.
 - Only ZIP is supported without 7-Zip installed; `.7z`/`.rar` need 7-Zip and the corresponding setting.
 - Archive extraction only applies to archives with a single installer; multi-file archives are never touched, and folder-wrapped archives only with the opt-in subfolders setting.
 - Renaming only bridges a version-like tail between installer name and archive name; purely alphabetic differences are never renamed.

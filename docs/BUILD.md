@@ -27,7 +27,8 @@ download-cleanup\
 ├── installer\
 │   ├── install-native-host.ps1   (Windows: prompts for the extension ID,
 │   │                               deploys the helper into %LOCALAPPDATA%,
-│   │                               registers Brave/Chrome/Edge; re-runnable)
+│   │                               registers Brave/Chrome/Chromium/Edge;
+│   │                               re-runnable)
 │   ├── install-native-host.sh    (Linux: same for ~/.local/share)
 │   ├── uninstall-native-host.ps1 (Windows: removes the local deployment)
 │   └── uninstall-native-host.sh  (Linux: same)
@@ -162,7 +163,7 @@ Set-ExecutionPolicy -Scope Process Bypass
 .\install-native-host.ps1
 ```
 
-The installer never writes inside the project folder, so it is safe to run on every machine sharing the project. It prompts only for the extension ID (prefilled with the currently registered one) and automatically rebuilds the host when a .NET SDK is present and `Program.cs` is newer than the published binary.
+The installer never writes inside the project folder, so it is safe to run on every machine sharing the project. It prompts only for the extension ID (prefilled with the currently registered one) and automatically rebuilds the host when a .NET SDK is present and a build input (`Program.cs`, the project file, or the embedded extension files) is newer than the published binary.
 
 ## Native-helper configuration
 
@@ -197,7 +198,7 @@ Important:
 
   ```text
   %LOCALAPPDATA%\DownloadCleanup\audit.log      (Windows)
-  ~/.local/share/DownloadCleanup/audit.log       (Linux)
+  ~/.config/DownloadCleanup/audit.log            (Linux)
   ```
 
 ## Quick verification

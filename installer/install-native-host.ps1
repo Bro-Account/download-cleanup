@@ -1,9 +1,9 @@
 # Download Cleanup — native host installer (Windows)
 #
 # Deploys the native messaging host into a LOCAL directory and registers it
-# for Brave, Google Chrome, and Microsoft Edge. Nothing inside the synced
-# project folder is modified, so this script is safe to run on every machine
-# that shares the project through a sync provider.
+# for Brave, Google Chrome, Chromium, and Microsoft Edge. Nothing inside the
+# synced project folder is modified, so this script is safe to run on every
+# machine that shares the project through a sync provider.
 #
 # Run it again after every project update to refresh the local deployment.
 #
@@ -82,9 +82,26 @@ if (Get-Command dotnet -ErrorAction SilentlyContinue) {
 $sourceMissing = -not (Test-Path $sourceExe)
 $sourceStale = $false
 
-if (-not $sourceMissing -and (Test-Path $programCs)) {
-    $sourceStale = (Get-Item $programCs).LastWriteTime -gt
-        (Get-Item $sourceExe).LastWriteTime
+if (-not $sourceMissing) {
+    $exeTime = (Get-Item $sourceExe).LastWriteTime
+
+    # The host embeds the extension and depends on the project file, so each
+    # of them counts as a build input when deciding whether it is stale.
+    $buildInputs = @(
+        $programCs,
+        (Join-Path $projectRoot "native-host\DownloadCleanup.Host.csproj")
+    ) + @(
+        Get-ChildItem (Join-Path $projectRoot "extension") -Recurse -File |
+            ForEach-Object FullName
+    )
+
+    foreach ($inputPath in $buildInputs) {
+        if ((Test-Path $inputPath) -and
+            (Get-Item $inputPath).LastWriteTime -gt $exeTime) {
+            $sourceStale = $true
+            break
+        }
+    }
 }
 
 if ($Build -and -not $hasSdk) {
@@ -95,7 +112,7 @@ if (($sourceMissing -or $sourceStale -or $Build) -and $hasSdk) {
     if ($sourceMissing) {
         Write-Host "Published host binary not found; building it."
     } elseif ($sourceStale) {
-        Write-Host "Program.cs is newer than the published binary; rebuilding the host."
+        Write-Host "Source files are newer than the published binary; rebuilding the host."
     }
 
     Push-Location (Join-Path $projectRoot "native-host")
@@ -120,7 +137,7 @@ if (-not (Test-Path $sourceExe)) {
 }
 
 if ($sourceStale) {
-    Write-Warning "The published binary is older than Program.cs and no .NET SDK is available here. Deploying the existing binary; run 'dotnet publish' on a machine with the SDK and sync to update it."
+    Write-Warning "The published binary is older than the source files and no .NET SDK is available here. Deploying the existing binary; run 'dotnet publish' on a machine with the SDK and sync to update it."
 }
 
 # --- Local deployment -------------------------------------------------------
@@ -160,6 +177,7 @@ Write-Host "  $targetManifest"
 $registryPaths = @(
     "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$hostName",
     "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$hostName",
+    "HKCU:\Software\Chromium\NativeMessagingHosts\$hostName",
     "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$hostName"
 )
 

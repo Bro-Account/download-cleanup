@@ -29,6 +29,7 @@ PINNED_EXTENSION_ID="kapodfmhkhfpnphneadfnnbdjbfahbep"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PROGRAM_CS="$PROJECT_ROOT/native-host/Program.cs"
+PROJECT_FILE="$PROJECT_ROOT/native-host/DownloadCleanup.Host.csproj"
 
 ARCH="$(uname -m)"
 case "$ARCH" in
@@ -103,7 +104,8 @@ SOURCE_MISSING=0
 SOURCE_STALE=0
 if [ ! -f "$SOURCE_BIN" ]; then
   SOURCE_MISSING=1
-elif [ "$PROGRAM_CS" -nt "$SOURCE_BIN" ]; then
+elif [ -n "$(find "$PROGRAM_CS" "$PROJECT_FILE" "$PROJECT_ROOT/extension" \
+  -newer "$SOURCE_BIN" -print -quit 2>/dev/null)" ]; then
   SOURCE_STALE=1
 fi
 
@@ -112,7 +114,7 @@ if [ "$SOURCE_MISSING" -eq 1 ] || [ "$SOURCE_STALE" -eq 1 ] || { [ "$BUILD_REQUE
     if [ "$SOURCE_MISSING" -eq 1 ]; then
       echo "Published host binary not found; building it."
     elif [ "$SOURCE_STALE" -eq 1 ]; then
-      echo "Program.cs is newer than the published binary; rebuilding the host."
+      echo "Source files are newer than the published binary; rebuilding the host."
     fi
 
     (cd "$PROJECT_ROOT/native-host" && "$DOTNET" publish -c Release -r "$RID" \
@@ -130,7 +132,7 @@ if [ ! -f "$SOURCE_BIN" ]; then
 fi
 
 if [ "$SOURCE_STALE" -eq 1 ]; then
-  echo "Warning: the published binary is older than Program.cs and no .NET SDK is available here." >&2
+  echo "Warning: the published binary is older than the source files and no .NET SDK is available here." >&2
   echo "Deploying the existing binary; run 'dotnet publish' on a machine with the SDK and sync to update it." >&2
 fi
 
@@ -146,7 +148,7 @@ BROWSER_ROOTS=(
   "$HOME/.config/chromium"
   "$HOME/.config/BraveSoftware/Brave-Browser"
   "$HOME/.config/google-chrome"
-  "$HOME/.config/Microsoft Edge"
+  "$HOME/.config/microsoft-edge"
 )
 
 registered=0

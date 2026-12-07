@@ -23,7 +23,7 @@ Nothing per-machine is ever edited inside the project folder, so the project can
 - **Development machines** share the project folder through the sync. The browser loads the extension directly from `extension\` (Load unpacked), and `installer\install-native-host.ps1` / `.sh` deploys only the native host locally.
   - Extension-only change: reload the unpacked extension in the browser; no rebuild, no installer run.
   - Native-host change: `dotnet publish`, then re-run the installer script.
-- **End-user machines** have no project folder. They download the single-file `DownloadCleanup.Host.exe`, run it once with `install`, and load the extension from the locally deployed `%LOCALAPPDATA%\DownloadCleanup\extension` (Linux: `~/.local/share/DownloadCleanup/extension`).
+- **End-user machines** have no project folder. They download the single-file helper (`DownloadCleanup-<version>-win-x64.exe`, or the Linux binary for their architecture), run it once with `install`, and load the extension from the locally deployed `%LOCALAPPDATA%\DownloadCleanup\extension` (Linux: `~/.local/share/DownloadCleanup/extension`).
   - Any change (extension or host) ships as a new release: rebuild the helper — extension files are embedded into it at build time — and the user re-runs `install` to refresh the deployment.
 
 Keep exactly one loaded extension entry per browser; on development machines that should be the one loaded from the project folder. Changing the extension ID (for example by adding or changing the `key` in `manifest.json`) makes the browser treat it as a new extension, and its stored settings, rules, and queue do not carry over from the old one.
@@ -101,7 +101,7 @@ The installer prompts for the extension ID and then:
 Notes:
 
 - The installer never writes inside the synced project folder, so running it on one machine cannot break another machine's setup.
-- If a .NET SDK is installed and `Program.cs` is newer than the published binary, the installer rebuilds the host automatically (`-Build`/`--build` forces a rebuild).
+- If a .NET SDK is installed and a build input (`Program.cs`, the project file, or the embedded extension files) is newer than the published binary, the installer rebuilds the host automatically (`-Build`/`--build` forces a rebuild).
 - Without an SDK it deploys the existing published binary and warns when the binary is older than the source; rebuild on a machine with an SDK and let it sync.
 - **Rerun the installer after every project update** to refresh the local deployment. When re-run, it offers the currently registered extension ID as the default.
 
@@ -231,12 +231,12 @@ The file is plain JSON. When the folder paths differ between the computers, edit
 
 For computers that do not have the synced project folder — for example users who download a published release — the single-file helper executable *is* the installer.
 
-1. Download `DownloadCleanup.Host.exe` (for example from a GitHub release).
+1. Download `DownloadCleanup-<version>-win-x64.exe` (or the matching Linux binary) from a GitHub release.
 
 2. Run in PowerShell or CMD from the download folder:
 
    ```powershell
-   .\DownloadCleanup.Host.exe install
+   .\DownloadCleanup-<version>-win-x64.exe install
    ```
 
    The executable:
@@ -266,7 +266,7 @@ For computers that do not have the synced project folder — for example users w
 Removing it again:
 
 ```powershell
-.\DownloadCleanup.Host.exe uninstall
+.\DownloadCleanup-<version>-win-x64.exe uninstall
 ```
 
 This removes the browser registrations, the generated manifest, and the deployed files. The helper's own `config.json` and `audit.log` (user data) are kept. The same cleanup is available without the executable: `installer\uninstall-native-host.ps1` (Windows) or `installer\uninstall-native-host.sh` (Linux). Remove the extension itself afterwards on the browser's extensions page.

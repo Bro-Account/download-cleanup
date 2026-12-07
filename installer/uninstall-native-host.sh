@@ -23,7 +23,7 @@ BROWSER_ROOTS=(
   "$HOME/.config/chromium"
   "$HOME/.config/BraveSoftware/Brave-Browser"
   "$HOME/.config/google-chrome"
-  "$HOME/.config/Microsoft Edge"
+  "$HOME/.config/microsoft-edge"
 )
 
 for BROWSER_ROOT in "${BROWSER_ROOTS[@]}"; do
@@ -35,14 +35,20 @@ for BROWSER_ROOT in "${BROWSER_ROOTS[@]}"; do
   fi
 done
 
-rm -f "$TARGET_DIR/DownloadCleanup.Host" "$TARGET_DIR/DownloadCleanup.Host.uninstalled"
+rm -f \
+  "$TARGET_DIR/DownloadCleanup.Host" \
+  "$TARGET_DIR/DownloadCleanup.Host.uninstalled" \
+  "$TARGET_DIR/DownloadCleanup.Host.exe" \
+  "$TARGET_DIR/DownloadCleanup.Host.exe.uninstalled"
 
 if [ -d "$TARGET_DIR/extension" ]; then
   rm -rf "$TARGET_DIR/extension"
   echo "Removed extension copy: $TARGET_DIR/extension"
 fi
 
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/DownloadCleanup"
+
 echo ""
-echo "Kept (user data): $TARGET_DIR/audit.log and ~/.config/DownloadCleanup"
+echo "Kept (user data): $CONFIG_DIR (config.json, audit.log)"
 echo "Next step: remove the Download Cleanup extension on the browser's"
 echo "extensions page."

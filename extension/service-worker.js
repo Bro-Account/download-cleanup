@@ -106,11 +106,13 @@ async function handleCompletedDownload(download) {
   });
 
   if (!scan.ok) {
-    if (!scan.nativeTransportError) {
-      await showNativeHostError(
-        scan.error || "The native helper could not scan this download."
-      );
-    }
+    // Transport failures already set the badge in callNativeHost. A
+    // host-reported error (for example a vanished download) does not mean
+    // the helper is unavailable, so only log it.
+    console.error(
+      "Native helper could not scan this download:",
+      scan.error || "unknown error"
+    );
 
     return;
   }
@@ -323,14 +325,14 @@ async function alwaysReplaceStableName(cardId) {
 
   const rules = await getRules();
 
-  const alreadyExists = rules.some(
+  const existingRule = rules.find(
     (rule) =>
       rule.type === "stableNameReplacement" &&
-      sameWindowsPath(rule.managedDirectory, card.managedDirectory) &&
-      sameWindowsPath(rule.canonicalPath, card.canonicalPath)
+      samePath(rule.managedDirectory, card.managedDirectory) &&
+      samePath(rule.canonicalPath, card.canonicalPath)
   );
 
-  if (!alreadyExists) {
+  if (!existingRule) {
     rules.push({
       id: crypto.randomUUID(),
       enabled: true,
@@ -340,6 +342,10 @@ async function alwaysReplaceStableName(cardId) {
       createdAt: new Date().toISOString()
     });
 
+    await chrome.storage.local.set({ [RULES_KEY]: rules });
+  } else if (!existingRule.enabled) {
+    // "Always" must also re-enable a rule the user disabled earlier.
+    existingRule.enabled = true;
     await chrome.storage.local.set({ [RULES_KEY]: rules });
   }
 
@@ -371,14 +377,14 @@ async function alwaysDeleteVersioned(cardId) {
 
   const rules = await getRules();
 
-  const alreadyExists = rules.some(
+  const existingRule = rules.find(
     (rule) =>
       rule.type === "versionedExactSignature" &&
-      sameWindowsPath(rule.managedDirectory, card.managedDirectory) &&
+      samePath(rule.managedDirectory, card.managedDirectory) &&
       rule.pattern === card.pattern
   );
 
-  if (!alreadyExists) {
+  if (!existingRule) {
     rules.push({
       id: crypto.randomUUID(),
       enabled: true,
@@ -389,6 +395,10 @@ async function alwaysDeleteVersioned(cardId) {
       createdAt: new Date().toISOString()
     });
 
+    await chrome.storage.local.set({ [RULES_KEY]: rules });
+  } else if (!existingRule.enabled) {
+    // "Always" must also re-enable a rule the user disabled earlier.
+    existingRule.enabled = true;
     await chrome.storage.local.set({ [RULES_KEY]: rules });
   }
 
@@ -648,8 +658,8 @@ async function findStableReplacementRule(managedDirectory, canonicalPath) {
     (rule) =>
       rule.enabled &&
       rule.type === "stableNameReplacement" &&
-      sameWindowsPath(rule.managedDirectory, managedDirectory) &&
-      sameWindowsPath(rule.canonicalPath, canonicalPath)
+      samePath(rule.managedDirectory, managedDirectory) &&
+      samePath(rule.canonicalPath, canonicalPath)
   );
 }
 
@@ -660,13 +670,26 @@ async function findVersionedRule(managedDirectory, pattern) {
     (rule) =>
       rule.enabled &&
       rule.type === "versionedExactSignature" &&
-      sameWindowsPath(rule.managedDirectory, managedDirectory) &&
+      samePath(rule.managedDirectory, managedDirectory) &&
       rule.pattern === pattern
   );
 }
 
-function sameWindowsPath(left, right) {
-  return String(left).toLocaleLowerCase() === String(right).toLocaleLowerCase();
+// Windows paths are case-insensitive; Unix paths are not. Paths coming from
+// a Windows machine always start with a drive letter or a UNC prefix.
+function samePath(left, right) {
+  const leftValue = String(left);
+  const rightValue = String(right);
+
+  const windowsStyle =
+    /^[A-Za-z]:[\\/]/.test(leftValue) ||
+    /^[A-Za-z]:[\\/]/.test(rightValue) ||
+    leftValue.startsWith("\\\\") ||
+    rightValue.startsWith("\\\\");
+
+  return windowsStyle
+    ? leftValue.toLowerCase() === rightValue.toLowerCase()
+    : leftValue === rightValue;
 }
 
 function openCleanupWindow({ focus = false } = {}) {

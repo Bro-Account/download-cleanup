@@ -23,7 +23,18 @@ internal static class Program
         // verbs may switch to installer mode.
         if (args.Length > 0 && InstallerMode.IsInstallerCommand(args[0]))
         {
-            InstallerMode.Run(args);
+            try
+            {
+                InstallerMode.Run(args);
+            }
+            catch (Exception exception)
+            {
+                Console.Error.WriteLine(
+                    $"Install/uninstall failed: {exception.Message}"
+                );
+                Environment.ExitCode = 1;
+            }
+
             return;
         }
 
@@ -43,7 +54,7 @@ internal static class Program
 
             while (true)
             {
-                var request = await NativeMessageProtocol.ReadAsync();
+                using var request = await NativeMessageProtocol.ReadAsync();
 
                 if (request is null)
                 {
@@ -440,10 +451,7 @@ internal static class Program
             }
 
             rules.Add(
-                new VersionedExactRule(
-                    ruleDirectory,
-                    pattern
-                )
+                new VersionedExactRule(pattern)
             );
         }
 
@@ -571,15 +579,14 @@ internal static class Program
 
         if (attributes.HasFlag(FileAttributes.Directory))
         {
-            throw new InvalidOperationException("Directories cannot be deleted.");
+            throw new InvalidOperationException(
+                "The requested path is a directory, not a file."
+            );
         }
     }
 }
 
-internal sealed record VersionedExactRule(
-    string ManagedDirectory,
-    string Pattern
-);
+internal sealed record VersionedExactRule(string Pattern);
 
 internal sealed record ManagedDirectory(
     string Path,
@@ -606,7 +613,9 @@ internal static class ManagedDirectoryLocator
                 )
             })
             .Where(candidate => normalizedPath.StartsWith(
-                candidate.Root + Path.DirectorySeparatorChar,
+                candidate.Root.EndsWith(Path.DirectorySeparatorChar)
+                    ? candidate.Root
+                    : candidate.Root + Path.DirectorySeparatorChar,
                 AppPlatform.PathComparison))
             .OrderByDescending(candidate => candidate.Root.Length)
             .FirstOrDefault();
@@ -631,18 +640,6 @@ internal static class ManagedDirectoryLocator
             AppPlatform.PathComparison)
             ? best.Root
             : null;
-    }
-
-    public static string? Find(
-        string path,
-        IReadOnlyList<string> directories)
-    {
-        return Find(
-            path,
-            directories
-                .Select(directory => new ManagedDirectory(directory, true))
-                .ToList()
-        );
     }
 }
 
@@ -698,7 +695,6 @@ internal static class DownloadMatcher
         );
 
     private sealed record ManualPatternSignature(
-        string Pattern,
         Regex FilenameRegex,
         string DownloadedVersion,
         VersionKind VersionKind
@@ -884,7 +880,6 @@ internal static class DownloadMatcher
         }
 
         signature = new ManualPatternSignature(
-            pattern,
             filenameRegex,
             downloadedVersion,
             versionKind
@@ -1788,14 +1783,33 @@ internal static class ArchiveExtractor
                     tempDirectory
                 );
 
-            // Move into the download folder only after a complete, successful
-            // extraction, so a failed extraction never damages existing files.
-            File.Move(extractedPath, targetPath, overwrite: true);
-
             // The archive's modification time is the download time and drives
             // the sync-based sorting of the download folder. The extracted
             // installer inherits it so the archive can be removed.
             var archiveTime = File.GetLastWriteTimeUtc(archivePath);
+            var targetExists = File.Exists(targetPath);
+
+            // A re-download of the same installer is expected to replace the
+            // old file, but never clobber one that is newer than the archive.
+            if (targetExists &&
+                File.GetLastWriteTimeUtc(targetPath) > archiveTime)
+            {
+                return ArchiveExtractionResult.Failed(
+                    $"A file named {targetName} already exists and is newer " +
+                    "than the archive; it was not overwritten."
+                );
+            }
+
+            // Move into the download folder only after a complete, successful
+            // extraction, so a failed extraction never damages existing files.
+            File.Move(extractedPath, targetPath, overwrite: true);
+
+            if (targetExists)
+            {
+                AuditLogger.Write(
+                    $"replaced | {targetPath} | by archive={archivePath}"
+                );
+            }
 
             File.SetLastWriteTimeUtc(targetPath, archiveTime);
 
@@ -1909,12 +1923,14 @@ internal static class ArchiveExtractor
         string entryName,
         string tempDirectory)
     {
+        // Never trust an archive entry path: a rooted or drive-qualified
+        // name would make Path.Combine escape the temporary directory.
+        var extractedPath = ResolveContainedPath(tempDirectory, entryName);
+
         RunSevenZip(
             sevenZipPath,
             ["x", "-y", $"-o{tempDirectory}", "--", archivePath, entryName]
         );
-
-        var extractedPath = Path.Combine(tempDirectory, entryName);
 
         if (!File.Exists(extractedPath))
         {
@@ -1924,6 +1940,29 @@ internal static class ArchiveExtractor
         }
 
         return extractedPath;
+    }
+
+    private static string ResolveContainedPath(
+        string rootDirectory,
+        string relativePath)
+    {
+        var root = Path.GetFullPath(rootDirectory);
+        var candidate = Path.GetFullPath(Path.Combine(root, relativePath));
+
+        var rootWithSeparator = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
+
+        if (!candidate.StartsWith(
+                rootWithSeparator,
+                AppPlatform.PathComparison))
+        {
+            throw new InvalidOperationException(
+                "The archive entry points outside the extraction directory."
+            );
+        }
+
+        return candidate;
     }
 
     private static string RunSevenZip(
@@ -1951,10 +1990,29 @@ internal static class ArchiveExtractor
                 "7-Zip could not be started."
             );
 
-        var output = process.StandardOutput.ReadToEnd();
-        var error = process.StandardError.ReadToEnd();
+        // Read both pipes concurrently: reading one to the end first can
+        // deadlock when 7-Zip fills the other pipe's buffer.
+        var outputTask = process.StandardOutput.ReadToEndAsync();
+        var errorTask = process.StandardError.ReadToEndAsync();
 
-        process.WaitForExit();
+        if (!process.WaitForExit(60_000))
+        {
+            try
+            {
+                process.Kill(entireProcessTree: true);
+            }
+            catch
+            {
+                // Best effort; the timeout error below is what matters.
+            }
+
+            throw new TimeoutException(
+                "7-Zip did not finish within 60 seconds."
+            );
+        }
+
+        var output = outputTask.GetAwaiter().GetResult();
+        var error = errorTask.GetAwaiter().GetResult();
 
         if (process.ExitCode != 0)
         {
@@ -2065,7 +2123,8 @@ internal static class ArchiveExtractor
     {
         if (AppPlatform.IsWindows)
         {
-            return SevenZipLocations.FirstOrDefault(File.Exists);
+            return SevenZipLocations.FirstOrDefault(File.Exists)
+                ?? AppPlatform.FindExecutableOnPath("7z.exe");
         }
 
         // 7-Zip for Linux ships as 7zz; the p7zip packages provide 7z and
@@ -2278,7 +2337,13 @@ internal static class ExtensionIdentity
 internal static class InstallerMode
 {
     public const string HostName = "com.downloadcleanup.host";
-    public const string HostExecutableName = "DownloadCleanup.Host.exe";
+
+    // The deployed binary is only an .exe on Windows; the install scripts
+    // and documentation use DownloadCleanup.Host elsewhere.
+    public static string HostExecutableName =>
+        OperatingSystem.IsWindows()
+            ? "DownloadCleanup.Host.exe"
+            : "DownloadCleanup.Host";
 
     private static readonly JsonSerializerOptions ManifestJsonOptions = new()
     {
@@ -2381,6 +2446,7 @@ internal static class InstallerMode
             {
                 @"Software\BraveSoftware\Brave-Browser",
                 @"Software\Google\Chrome",
+                @"Software\Chromium",
                 @"Software\Microsoft\Edge"
             };
 
@@ -2498,9 +2564,21 @@ internal static class InstallerMode
             }
         }
 
+        if (!OperatingSystem.IsWindows())
+        {
+            // Deployments created before the platform-aware name used the
+            // Windows-style filename on Linux too.
+            TryDeleteFile(Path.Combine(
+                installDirectory,
+                "DownloadCleanup.Host.exe"
+            ));
+        }
+
         Console.WriteLine();
         Console.WriteLine("Browser registrations were removed. User settings");
-        Console.WriteLine($"(config.json, audit.log) were kept in {installDirectory}.");
+        Console.WriteLine(
+            $"(config.json, audit.log) were kept in {AppPaths.ConfigurationDirectory}."
+        );
     }
 
     private static void UnregisterBrowsers()
@@ -2511,6 +2589,7 @@ internal static class InstallerMode
             {
                 @"Software\BraveSoftware\Brave-Browser",
                 @"Software\Google\Chrome",
+                @"Software\Chromium",
                 @"Software\Microsoft\Edge"
             };
 
@@ -2554,7 +2633,7 @@ internal static class InstallerMode
             Path.Combine(configBase, "chromium"),
             Path.Combine(configBase, "BraveSoftware", "Brave-Browser"),
             Path.Combine(configBase, "google-chrome"),
-            Path.Combine(configBase, "Microsoft Edge")
+            Path.Combine(configBase, "microsoft-edge")
         ];
     }
 
@@ -2580,6 +2659,22 @@ internal static class InstallerMode
 
     private static int ExtractEmbeddedExtension(string extensionDirectory)
     {
+        // Clear the previous deployment so files removed from the extension
+        // do not linger next to the current ones.
+        try
+        {
+            if (Directory.Exists(extensionDirectory))
+            {
+                Directory.Delete(extensionDirectory, recursive: true);
+            }
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(
+                $"Could not clear {extensionDirectory}: {exception.Message}"
+            );
+        }
+
         Directory.CreateDirectory(extensionDirectory);
 
         var assembly = typeof(InstallerMode).Assembly;
@@ -2670,9 +2765,7 @@ internal static class InstallerMode
     }
 }
 
-internal sealed record AppConfig(
-    List<string> ManagedDirectories,
-    string AuditLogPath)
+internal sealed record AppConfig(List<string> ManagedDirectories)
 {
     private static readonly JsonSerializerOptions ConfigJsonOptions = new()
     {
@@ -2697,8 +2790,7 @@ internal sealed record AppConfig(
                 ManagedDirectories: new List<string>
                 {
                     AppPaths.DefaultManagedDirectory
-                },
-                AuditLogPath: Path.Combine(ApplicationDirectory, "audit.jsonl")
+                }
             );
 
             File.WriteAllText(
@@ -2717,11 +2809,6 @@ internal sealed record AppConfig(
                 "Native helper configuration is invalid."
             );
     }
-
-    public string? FindManagedDirectory(string path)
-    {
-        return ManagedDirectoryLocator.Find(path, ManagedDirectories);
-    }
 }
 
 internal static class AuditLogger
@@ -2730,23 +2817,40 @@ internal static class AuditLogger
 
     public static void Write(string message)
     {
-        Directory.CreateDirectory(ApplicationDirectory);
+        try
+        {
+            Directory.CreateDirectory(ApplicationDirectory);
 
-        var logPath = Path.Combine(ApplicationDirectory, "audit.log");
-        var line = $"{DateTimeOffset.Now:O} | {message}{Environment.NewLine}";
+            var logPath = Path.Combine(ApplicationDirectory, "audit.log");
+            var line = $"{DateTimeOffset.Now:O} | {message}{Environment.NewLine}";
 
-        File.AppendAllText(logPath, line);
+            File.AppendAllText(logPath, line);
+        }
+        catch (Exception exception)
+        {
+            // Auditing must never turn an already completed file operation
+            // into a reported failure.
+            Console.Error.WriteLine(
+                $"Audit log write failed: {exception.Message}"
+            );
+        }
     }
 }
 
 internal static class NativeMessageProtocol
 {
+    private static readonly Stream StandardInput = Console.OpenStandardInput();
+    private static readonly Stream StandardOutput = Console.OpenStandardOutput();
+
+    private static readonly JsonSerializerOptions ResponseJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+    };
+
     public static async Task<JsonDocument?> ReadAsync()
     {
-        var input = Console.OpenStandardInput();
-
         var lengthBuffer = new byte[4];
-        var readLength = await ReadExactlyAsync(input, lengthBuffer);
+        var readLength = await ReadExactlyAsync(StandardInput, lengthBuffer);
 
         if (readLength == 0)
         {
@@ -2768,7 +2872,7 @@ internal static class NativeMessageProtocol
         }
 
         var payload = new byte[messageLength];
-        var payloadRead = await ReadExactlyAsync(input, payload);
+        var payloadRead = await ReadExactlyAsync(StandardInput, payload);
 
         if (payloadRead != messageLength)
         {
@@ -2782,17 +2886,16 @@ internal static class NativeMessageProtocol
 
     public static async Task WriteAsync(object response)
     {
-        var payload = JsonSerializer.SerializeToUtf8Bytes(response, new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        });
+        var payload = JsonSerializer.SerializeToUtf8Bytes(
+            response,
+            ResponseJsonOptions
+        );
 
-        var output = Console.OpenStandardOutput();
         var length = BitConverter.GetBytes(payload.Length);
 
-        await output.WriteAsync(length);
-        await output.WriteAsync(payload);
-        await output.FlushAsync();
+        await StandardOutput.WriteAsync(length);
+        await StandardOutput.WriteAsync(payload);
+        await StandardOutput.FlushAsync();
     }
 
     private static async Task<int> ReadExactlyAsync(Stream stream, byte[] buffer)

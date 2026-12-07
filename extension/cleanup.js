@@ -18,8 +18,16 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 render();
 
 async function render() {
-  const response = await chrome.runtime.sendMessage({ type: "getQueue" });
-  const queue = response.queue || [];
+  let response;
+
+  try {
+    response = await chrome.runtime.sendMessage({ type: "getQueue" });
+  } catch (error) {
+    console.error("Unable to load the cleanup queue:", error);
+    response = null;
+  }
+
+  const queue = response?.queue || [];
 
   const actionsBlocked = queue.some(isCardActionBlocked);
 
@@ -198,7 +206,9 @@ function renderCard(card, actionsBlocked) {
   if (card.message) {
     const message = createElement(
       "p",
-      card.status.includes("failed") ? "message error" : "message"
+      String(card.status || "").includes("failed")
+        ? "message error"
+        : "message"
     );
 
     message.textContent = card.message;
@@ -309,10 +319,14 @@ function scheduleCardRefresh(card) {
 }
 
 async function sendAndRefresh(message) {
-  const response = await chrome.runtime.sendMessage(message);
+  try {
+    const response = await chrome.runtime.sendMessage(message);
 
-  if (!response.ok) {
-    window.alert(response.error || "The requested operation failed.");
+    if (!response?.ok) {
+      window.alert(response?.error || "The requested operation failed.");
+    }
+  } catch (error) {
+    window.alert(String(error.message || error));
   }
 
   await render();

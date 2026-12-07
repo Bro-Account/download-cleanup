@@ -92,9 +92,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 addDirectoryForm.addEventListener("submit", async (event) => {
   event.preventDefault();
 
-  const directory = newManagedDirectoryInput.value
-    .trim()
-    .replace(/[\\/]+$/, "");
+  const directory = normalizeDirectoryInput(newManagedDirectoryInput.value);
 
   const validationError = validateManagedDirectory(directory);
 
@@ -103,24 +101,28 @@ addDirectoryForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  const settings = await getSettings();
+  const added = await mutateSettings((settings) => {
+    const alreadyExists = settings.managedDirectories.some(
+      (existing) => samePath(existing.path, directory)
+    );
 
-  const alreadyExists = settings.managedDirectories.some(
-    (existing) => sameWindowsPath(existing.path, directory)
-  );
+    if (alreadyExists) {
+      return false;
+    }
 
-  if (alreadyExists) {
+    settings.managedDirectories.push({
+      path: directory,
+      includeSubdirectories:
+        newManagedDirectorySubdirectoriesInput.checked
+    });
+
+    return true;
+  });
+
+  if (!added) {
     showDirectoryMessage("This folder is already managed.", true);
     return;
   }
-
-  settings.managedDirectories.push({
-    path: directory,
-    includeSubdirectories:
-      newManagedDirectorySubdirectoriesInput.checked
-  });
-
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
 
   newManagedDirectoryInput.value = "";
   newManagedDirectorySubdirectoriesInput.checked = true;
@@ -128,6 +130,20 @@ addDirectoryForm.addEventListener("submit", async (event) => {
   showDirectoryMessage("Folder added.");
   updateAddDirectoryButtonState();
 });
+
+function normalizeDirectoryInput(value) {
+  const trimmed = value.trim();
+  let directory = trimmed.replace(/[\\/]+$/, "");
+
+  // Keep the separator for filesystem roots such as C:\ or /.
+  if (/^[A-Za-z]:$/.test(directory)) {
+    directory += "\\";
+  } else if (directory === "" && /^[\\/]+$/.test(trimmed)) {
+    directory = "/";
+  }
+
+  return directory;
+}
 
 newManagedDirectoryInput.addEventListener(
   "input",
@@ -183,9 +199,9 @@ addVersionedRuleForm.addEventListener("submit", async (event) => {
   const alreadyExists = rules.some(
     (rule) =>
       rule.type === "versionedExactSignature" &&
-      sameWindowsPath(rule.managedDirectory, managedDirectory) &&
-      String(rule.pattern).toLocaleLowerCase() ===
-        pattern.toLocaleLowerCase()
+      samePath(rule.managedDirectory, managedDirectory) &&
+      String(rule.pattern).toLowerCase() ===
+        pattern.toLowerCase()
   );
 
   if (alreadyExists) {
@@ -648,11 +664,29 @@ function normalizeSettings(settings) {
   };
 }
 
-async function updateSetting(key, value) {
-  const settings = await getSettings();
-  settings[key] = value;
+// Serialize read-modify-write operations on the settings object so two
+// quick toggles cannot overwrite each other's change.
+let settingsMutationTail = Promise.resolve();
 
-  await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+function mutateSettings(transform) {
+  const operation = settingsMutationTail.then(async () => {
+    const settings = await getSettings();
+    const result = transform(settings);
+
+    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+
+    return result;
+  });
+
+  settingsMutationTail = operation.catch(() => {});
+
+  return operation;
+}
+
+async function updateSetting(key, value) {
+  await mutateSettings((settings) => {
+    settings[key] = value;
+  });
 }
 
 async function renderSettings() {
@@ -685,7 +719,7 @@ function renderManagedDirectories(settings) {
   if (directories.length === 0) {
     managedDirectoriesElement.append(
       renderEmptyState(
-        "No managed folders configured. The native helper falls back to its config.json."
+        "No managed folders configured. Completed downloads will not be analyzed until a folder is added."
       )
     );
 
@@ -741,7 +775,7 @@ function renderManagedDirectories(settings) {
           await updateSetting(
             "managedDirectories",
             directories.filter(
-              (existing) => !sameWindowsPath(existing.path, directory.path)
+              (existing) => !samePath(existing.path, directory.path)
             )
           );
         },
@@ -772,7 +806,7 @@ function renderSubdirectoriesToggle(directory, directories) {
     await updateSetting(
       "managedDirectories",
       directories.map((existing) =>
-        sameWindowsPath(existing.path, directory.path)
+        samePath(existing.path, directory.path)
           ? { ...existing, includeSubdirectories: input.checked }
           : existing
       )
@@ -930,7 +964,7 @@ function readTransferPayload(data) {
   }
 
   if (rules !== null) {
-    update[RULES_KEY] = rules;
+    update[RULES_KEY] = rules.map(normalizeImportedRule);
   }
 
   return {
@@ -942,6 +976,19 @@ function readTransferPayload(data) {
         : Array.isArray(settings.managedDirectories)
           ? settings.managedDirectories.length
           : 0
+  };
+}
+
+// Rules from raw DevTools dumps or hand-edited files may miss fields the
+// management UI depends on.
+function normalizeImportedRule(rule) {
+  return {
+    ...rule,
+    id:
+      typeof rule.id === "string" && rule.id.length > 0
+        ? rule.id
+        : crypto.randomUUID(),
+    enabled: rule.enabled !== false
   };
 }
 
@@ -966,9 +1013,21 @@ function formatCreatedAt(createdAt) {
     : date.toLocaleString();
 }
 
-function sameWindowsPath(left, right) {
-  return String(left).toLocaleLowerCase() ===
-    String(right).toLocaleLowerCase();
+// Windows paths are case-insensitive; Unix paths are not. Paths coming from
+// a Windows machine always start with a drive letter or a UNC prefix.
+function samePath(left, right) {
+  const leftValue = String(left);
+  const rightValue = String(right);
+
+  const windowsStyle =
+    /^[A-Za-z]:[\\/]/.test(leftValue) ||
+    /^[A-Za-z]:[\\/]/.test(rightValue) ||
+    leftValue.startsWith("\\\\") ||
+    rightValue.startsWith("\\\\");
+
+  return windowsStyle
+    ? leftValue.toLowerCase() === rightValue.toLowerCase()
+    : leftValue === rightValue;
 }
 
 function basename(path) {
