@@ -17,7 +17,8 @@ $registryPaths = @(
     "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$hostName",
     "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$hostName",
     "HKCU:\Software\Chromium\NativeMessagingHosts\$hostName",
-    "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$hostName"
+    "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$hostName",
+    "HKCU:\Software\Mozilla\NativeMessagingHosts\$hostName"
 )
 
 foreach ($registryPath in $registryPaths) {
@@ -29,6 +30,7 @@ foreach ($registryPath in $registryPaths) {
 
 foreach ($fileName in @(
         "$hostName.json",
+        "$hostName.firefox.json",
         "DownloadCleanup.Host.exe",
         "DownloadCleanup.Host.exe.uninstalled"
     )) {

@@ -2324,6 +2324,10 @@ internal static class ExtensionIdentity
     // extension\manifest.json contains a "key" field; Chromium derives the
     // extension ID from that public key, so the ID is identical on every
     // machine and browser. Changing the key changes the ID.
+    //
+    // Firefox uses browser_specific_settings.gecko.id from the same
+    // manifest instead; InstallerMode reads it from the embedded copy when
+    // it generates the Firefox host manifest.
     public const string PinnedExtensionId =
         "kapodfmhkhfpnphneadfnnbdjbfahbep";
 }
@@ -2426,6 +2430,12 @@ internal static class InstallerMode
         Console.WriteLine("  3. Confirm the loaded extension ID is:");
         Console.WriteLine($"       {ExtensionIdentity.PinnedExtensionId}");
         Console.WriteLine();
+        Console.WriteLine("  Firefox (development, temporary until restart):");
+        Console.WriteLine("       about:debugging#/runtime/this-firefox");
+        Console.WriteLine("       -> Load Temporary Add-on -> select manifest.json");
+        Console.WriteLine("  Firefox (permanent): install the signed add-on from");
+        Console.WriteLine("       addons.mozilla.org");
+        Console.WriteLine();
         Console.WriteLine("Re-running 'install' refreshes the deployed files.");
     }
 
@@ -2460,6 +2470,8 @@ internal static class InstallerMode
 
                 Console.WriteLine($"Registered: HKCU\\{keyPath}");
             }
+
+            RegisterFirefoxOnWindows(targetExecutablePath);
 
             return;
         }
@@ -2510,6 +2522,61 @@ internal static class InstallerMode
             );
             Console.WriteLine($"  {manifestPath}");
         }
+
+        RegisterFirefoxOnUnix(targetExecutablePath);
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RegisterFirefoxOnWindows(string targetExecutablePath)
+    {
+        var manifestPath = Path.Combine(
+            AppPaths.DataDirectory,
+            $"{HostName}.firefox.json"
+        );
+
+        WriteFirefoxManifest(manifestPath, targetExecutablePath);
+
+        // Per-user registration; no administrator rights are required.
+        var keyPath = $@"Software\Mozilla\NativeMessagingHosts\{HostName}";
+
+        using var key = Microsoft.Win32.Registry.CurrentUser
+            .CreateSubKey(keyPath);
+        key.SetValue(null, manifestPath);
+
+        Console.WriteLine("Generated Firefox native messaging manifest:");
+        Console.WriteLine($"  {manifestPath}");
+        Console.WriteLine($"Registered: HKCU\\{keyPath}");
+    }
+
+    private static void RegisterFirefoxOnUnix(string targetExecutablePath)
+    {
+        var firefoxRoot = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".mozilla"
+        );
+
+        if (!Directory.Exists(firefoxRoot))
+        {
+            Console.WriteLine(
+                "Firefox configuration not found; skipped Firefox registration."
+            );
+            return;
+        }
+
+        var manifestDirectory = Path.Combine(
+            firefoxRoot,
+            "native-messaging-hosts"
+        );
+        Directory.CreateDirectory(manifestDirectory);
+
+        var manifestPath = Path.Combine(
+            manifestDirectory,
+            $"{HostName}.json"
+        );
+
+        WriteFirefoxManifest(manifestPath, targetExecutablePath);
+
+        Console.WriteLine($"Registered for Firefox: {manifestPath}");
     }
 
     private static void Uninstall()
@@ -2521,6 +2588,9 @@ internal static class InstallerMode
         // User data (config.json, audit.log) is intentionally kept.
         TryDeleteDirectory(Path.Combine(installDirectory, "extension"));
         TryDeleteFile(Path.Combine(installDirectory, $"{HostName}.json"));
+        TryDeleteFile(
+            Path.Combine(installDirectory, $"{HostName}.firefox.json")
+        );
 
         var targetExecutablePath = Path.Combine(
             installDirectory,
@@ -2605,6 +2675,20 @@ internal static class InstallerMode
                 }
             }
 
+            var firefoxKeyPath =
+                $@"Software\Mozilla\NativeMessagingHosts\{HostName}";
+
+            if (Microsoft.Win32.Registry.CurrentUser.OpenSubKey(
+                    firefoxKeyPath) is not null)
+            {
+                Microsoft.Win32.Registry.CurrentUser.DeleteSubKey(
+                    firefoxKeyPath
+                );
+                Console.WriteLine(
+                    $"Removed registration: HKCU\\{firefoxKeyPath}"
+                );
+            }
+
             return;
         }
 
@@ -2621,6 +2705,19 @@ internal static class InstallerMode
                 File.Delete(manifestPath);
                 Console.WriteLine($"Removed: {manifestPath}");
             }
+        }
+
+        var firefoxManifestPath = Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+            ".mozilla",
+            "native-messaging-hosts",
+            $"{HostName}.json"
+        );
+
+        if (File.Exists(firefoxManifestPath))
+        {
+            File.Delete(firefoxManifestPath);
+            Console.WriteLine($"Removed: {firefoxManifestPath}");
         }
     }
 
@@ -2655,6 +2752,50 @@ internal static class InstallerMode
             manifestPath,
             JsonSerializer.Serialize(manifest, ManifestJsonOptions)
         );
+    }
+
+    private static void WriteFirefoxManifest(
+        string manifestPath,
+        string hostPath)
+    {
+        var manifest = new
+        {
+            name = HostName,
+            description = "Download Cleanup native filesystem helper",
+            path = hostPath,
+            type = "stdio",
+            allowed_extensions = new[]
+            {
+                GetFirefoxExtensionId()
+            }
+        };
+
+        File.WriteAllText(
+            manifestPath,
+            JsonSerializer.Serialize(manifest, ManifestJsonOptions)
+        );
+    }
+
+    private static string GetFirefoxExtensionId()
+    {
+        var assembly = typeof(InstallerMode).Assembly;
+
+        using var stream = assembly.GetManifestResourceStream(
+            "extension/manifest.json"
+        ) ?? throw new InvalidOperationException(
+            "The embedded extension manifest was not found."
+        );
+
+        using var document = JsonDocument.Parse(stream);
+
+        return document.RootElement
+            .GetProperty("browser_specific_settings")
+            .GetProperty("gecko")
+            .GetProperty("id")
+            .GetString()
+            ?? throw new InvalidOperationException(
+                "The Firefox extension ID is missing from the extension manifest."
+            );
     }
 
     private static int ExtractEmbeddedExtension(string extensionDirectory)

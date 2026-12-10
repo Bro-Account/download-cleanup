@@ -1,3 +1,7 @@
+// Firefox exposes the promise-based browser.* namespace; Chromium exposes
+// browser.* from Chrome 148 on, and promise-based chrome.* before that.
+const extensionApi = globalThis.browser ?? globalThis.chrome;
+
 const RULES_KEY = "cleanupRules";
 const SETTINGS_KEY = "cleanupSettings";
 
@@ -79,7 +83,7 @@ const importSettingsFileInput = document.getElementById(
 
 const transferMessageElement = document.getElementById("transferMessage");
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+extensionApi.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes[RULES_KEY]) {
     render();
   }
@@ -190,7 +194,7 @@ addVersionedRuleForm.addEventListener("submit", async (event) => {
     return;
   }
 
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 
@@ -223,7 +227,7 @@ addVersionedRuleForm.addEventListener("submit", async (event) => {
     createdAt: new Date().toISOString()
   });
 
-  await chrome.storage.local.set({
+  await extensionApi.storage.local.set({
     [RULES_KEY]: rules
   });
 
@@ -272,7 +276,7 @@ importSettingsFileInput.addEventListener("change", async () => {
       return;
     }
 
-    await chrome.storage.local.set(transfer.update);
+    await extensionApi.storage.local.set(transfer.update);
 
     // The storage.onChanged listener above re-renders the page.
     const parts = [];
@@ -292,7 +296,7 @@ importSettingsFileInput.addEventListener("change", async () => {
 });
 
 async function render() {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 
@@ -521,7 +525,7 @@ function renderEmptyState(message) {
 }
 
 async function updateRule(ruleId, changes) {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 
@@ -531,13 +535,13 @@ async function updateRule(ruleId, changes) {
       : rule
   );
 
-  await chrome.storage.local.set({
+  await extensionApi.storage.local.set({
     [RULES_KEY]: updatedRules
   });
 }
 
 async function deleteRule(ruleId) {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 
@@ -545,7 +549,7 @@ async function deleteRule(ruleId) {
     (rule) => rule.id !== ruleId
   );
 
-  await chrome.storage.local.set({
+  await extensionApi.storage.local.set({
     [RULES_KEY]: updatedRules
   });
 }
@@ -635,7 +639,7 @@ function showAddRuleMessage(message, isError = false) {
 }
 
 async function getSettings() {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [SETTINGS_KEY]: DEFAULT_SETTINGS
   });
 
@@ -673,7 +677,7 @@ function mutateSettings(transform) {
     const settings = await getSettings();
     const result = transform(settings);
 
-    await chrome.storage.local.set({ [SETTINGS_KEY]: settings });
+    await extensionApi.storage.local.set({ [SETTINGS_KEY]: settings });
 
     return result;
   });
@@ -863,7 +867,7 @@ function updateAddDirectoryButtonState() {
 async function exportSettings() {
   const settings = await getSettings();
 
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 

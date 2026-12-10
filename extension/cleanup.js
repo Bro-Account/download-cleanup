@@ -1,3 +1,7 @@
+// Firefox exposes the promise-based browser.* namespace; Chromium exposes
+// browser.* from Chrome 148 on, and promise-based chrome.* before that.
+const extensionApi = globalThis.browser ?? globalThis.chrome;
+
 const queueElement = document.getElementById("queue");
 const summaryElement = document.getElementById("summary");
 const emptyTemplate = document.getElementById("emptyTemplate");
@@ -6,10 +10,10 @@ const settingsButton = document.getElementById("settingsButton");
 const CARD_ACTION_DELAY_MS = 2000;
 
 settingsButton.addEventListener("click", async () => {
-  await chrome.runtime.openOptionsPage();
+  await extensionApi.runtime.openOptionsPage();
 });
 
-chrome.storage.onChanged.addListener((changes, areaName) => {
+extensionApi.storage.onChanged.addListener((changes, areaName) => {
   if (areaName === "local" && changes.cleanupQueue) {
     render();
   }
@@ -21,7 +25,7 @@ async function render() {
   let response;
 
   try {
-    response = await chrome.runtime.sendMessage({ type: "getQueue" });
+    response = await extensionApi.runtime.sendMessage({ type: "getQueue" });
   } catch (error) {
     console.error("Unable to load the cleanup queue:", error);
     response = null;
@@ -320,7 +324,7 @@ function scheduleCardRefresh(card) {
 
 async function sendAndRefresh(message) {
   try {
-    const response = await chrome.runtime.sendMessage(message);
+    const response = await extensionApi.runtime.sendMessage(message);
 
     if (!response?.ok) {
       window.alert(response?.error || "The requested operation failed.");

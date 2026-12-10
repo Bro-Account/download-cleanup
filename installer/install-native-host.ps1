@@ -30,9 +30,23 @@ $pinnedExtensionId = "kapodfmhkhfpnphneadfnnbdjbfahbep"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $sourceExe = Join-Path $projectRoot "published-host\DownloadCleanup.Host.exe"
 $programCs = Join-Path $projectRoot "native-host\Program.cs"
+$extensionManifestPath = Join-Path $projectRoot "extension\manifest.json"
 $targetDir = Join-Path $env:LOCALAPPDATA "DownloadCleanup"
 $targetExe = Join-Path $targetDir "DownloadCleanup.Host.exe"
 $targetManifest = Join-Path $targetDir "$hostName.json"
+$targetFirefoxManifest = Join-Path $targetDir "$hostName.firefox.json"
+
+$firefoxExtensionId = ""
+if (Test-Path $extensionManifestPath) {
+    $extensionManifest = Get-Content $extensionManifestPath -Raw |
+        ConvertFrom-Json
+    $firefoxExtensionId =
+        $extensionManifest.browser_specific_settings.gecko.id
+}
+
+if ([string]::IsNullOrWhiteSpace($firefoxExtensionId)) {
+    Write-Warning "No Firefox extension ID found in extension\manifest.json; skipping Firefox registration."
+}
 
 # --- Extension ID -----------------------------------------------------------
 
@@ -172,6 +186,25 @@ Write-Host "  $targetExe"
 Write-Host "Generated native messaging manifest:"
 Write-Host "  $targetManifest"
 
+if ($firefoxExtensionId) {
+    $firefoxManifest = [ordered]@{
+        name = $hostName
+        description = "Download Cleanup native filesystem helper"
+        path = $targetExe
+        type = "stdio"
+        allowed_extensions = @($firefoxExtensionId)
+    }
+
+    [System.IO.File]::WriteAllText(
+        $targetFirefoxManifest,
+        ($firefoxManifest | ConvertTo-Json),
+        (New-Object System.Text.UTF8Encoding($false))
+    )
+
+    Write-Host "Generated Firefox native messaging manifest:"
+    Write-Host "  $targetFirefoxManifest"
+}
+
 # --- Browser registration ---------------------------------------------------
 
 $registryPaths = @(
@@ -186,6 +219,17 @@ foreach ($registryPath in $registryPaths) {
     Set-ItemProperty -Path $registryPath -Name "(Default)" -Value $targetManifest
 
     Write-Host "Registered: $registryPath"
+}
+
+if ($firefoxExtensionId) {
+    $firefoxRegistryPath =
+        "HKCU:\Software\Mozilla\NativeMessagingHosts\$hostName"
+
+    New-Item -Path $firefoxRegistryPath -Force | Out-Null
+    Set-ItemProperty -Path $firefoxRegistryPath -Name "(Default)" `
+        -Value $targetFirefoxManifest
+
+    Write-Host "Registered: $firefoxRegistryPath"
 }
 
 # config.json and audit.log in the same folder are managed by the host

@@ -1,10 +1,10 @@
 # Download Cleanup
 
-Download Cleanup is a Chromium-browser extension with a small native helper
-that keeps download folders tidy. When a download finishes in a folder you
-have put under management, the helper looks for files the new download
-supersedes and offers to remove them — one time, or automatically through a
-rule.
+Download Cleanup is a browser extension for Chromium-based browsers and
+Firefox, with a small native helper that keeps download folders tidy. When
+a download finishes in a folder you have put under management, the helper
+looks for files the new download supersedes and offers to remove them —
+one time, or automatically through a rule.
 
 ## What it detects
 
@@ -41,13 +41,19 @@ rule.
    ```
 
    This deploys the helper to a machine-local directory, extracts the
-   embedded extension, generates the native-messaging manifest, and
-   registers Brave, Chrome, Chromium, and Edge.
+   embedded extension, generates the native-messaging manifests, and
+   registers Brave, Chrome, Chromium, Edge, and Firefox.
 
-2. Load the extension: `brave://extensions` → Developer mode →
-   **Load unpacked** → select `%LOCALAPPDATA%\DownloadCleanup\extension`
-   (`~/.local/share/DownloadCleanup/extension` on Linux). The loaded
-   extension always has the pinned ID, matching the pre-generated manifest.
+2. Load the extension: in Chromium-based browsers, open
+   `brave://extensions` (or the matching `chrome://extensions` page) →
+   Developer mode → **Load unpacked** → select
+   `%LOCALAPPDATA%\DownloadCleanup\extension`
+   (`~/.local/share/DownloadCleanup/extension` on Linux). In Firefox, use
+   `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on** for
+   development, or install the signed add-on from addons.mozilla.org once
+   it is published. The Chromium extension always has the pinned ID,
+   matching the pre-generated manifest; Firefox uses the add-on ID declared
+   in the manifest.
 
 3. Open Download Cleanup's settings and add your download folders.
 
@@ -67,11 +73,14 @@ Build instructions: `docs/BUILD.md`.
 
 ## How it works
 
-A Manifest V3 service worker watches `chrome.downloads`, scans completed
-downloads through a native-messaging host (C#/.NET 10, single-file
-executable), and queues cleanup cards for review. The extension ID is
-pinned through the `key` in `extension/manifest.json`, so it is identical
-on every machine and browser — end users never have to edit an extension ID.
+A Manifest V3 background context (a service worker in Chromium, an event
+page in Firefox) watches the downloads API, scans completed downloads
+through a native-messaging host (C#/.NET 10, single-file executable), and
+queues cleanup cards for review. The extension ID is pinned through the
+`key` in `extension/manifest.json` for Chromium and through
+`browser_specific_settings.gecko.id` for Firefox, so it is identical on
+every machine of the same browser. End users never have to edit an
+extension ID.
 
 ## License
 

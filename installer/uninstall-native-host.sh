@@ -35,6 +35,13 @@ for BROWSER_ROOT in "${BROWSER_ROOTS[@]}"; do
   fi
 done
 
+FIREFOX_MANIFEST="$HOME/.mozilla/native-messaging-hosts/$HOST_NAME.json"
+
+if [ -f "$FIREFOX_MANIFEST" ]; then
+  rm -f "$FIREFOX_MANIFEST"
+  echo "Removed registration: $FIREFOX_MANIFEST"
+fi
+
 rm -f \
   "$TARGET_DIR/DownloadCleanup.Host" \
   "$TARGET_DIR/DownloadCleanup.Host.uninstalled" \

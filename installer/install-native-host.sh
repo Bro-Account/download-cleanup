@@ -31,6 +31,10 @@ PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 PROGRAM_CS="$PROJECT_ROOT/native-host/Program.cs"
 PROJECT_FILE="$PROJECT_ROOT/native-host/DownloadCleanup.Host.csproj"
 
+# Firefox identifies extensions by add-on ID instead of origin.
+FIREFOX_EXTENSION_ID="$(sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' \
+  "$PROJECT_ROOT/extension/manifest.json" | head -n 1)"
+
 ARCH="$(uname -m)"
 case "$ARCH" in
   aarch64|arm64) RID="linux-arm64" ;;
@@ -199,6 +203,31 @@ EOF
   echo "  $TARGET_DIR_MANIFEST/$HOST_NAME.json"
 fi
 
+# --- Firefox registration ----------------------------------------------------
+
+if [ -z "$FIREFOX_EXTENSION_ID" ]; then
+  echo "Warning: no Firefox extension ID found in extension/manifest.json; skipping Firefox registration." >&2
+elif [ ! -d "$HOME/.mozilla" ]; then
+  echo "Firefox configuration not found; skipped Firefox registration."
+else
+  FIREFOX_MANIFEST_DIR="$HOME/.mozilla/native-messaging-hosts"
+  mkdir -p "$FIREFOX_MANIFEST_DIR"
+
+  cat > "$FIREFOX_MANIFEST_DIR/$HOST_NAME.json" <<EOF
+{
+  "name": "$HOST_NAME",
+  "description": "Download Cleanup native filesystem helper",
+  "path": "$TARGET_BIN",
+  "type": "stdio",
+  "allowed_extensions": [
+    "$FIREFOX_EXTENSION_ID"
+  ]
+}
+EOF
+
+  echo "Registered for Firefox: $FIREFOX_MANIFEST_DIR/$HOST_NAME.json"
+fi
+
 echo ""
 echo "Deployed host binary:"
 echo "  $TARGET_BIN"
@@ -208,5 +237,8 @@ echo "Next steps:"
 echo "  1. Reload the extension in the browser."
 echo "  2. Open Download Cleanup Settings and confirm the managed folders"
 echo "     and archive extraction settings for this machine."
+echo ""
+echo "Firefox (development, temporary until restart):"
+echo "  about:debugging#/runtime/this-firefox -> Load Temporary Add-on"
 echo ""
 echo "Rerun this script after every project update to refresh the deployment."

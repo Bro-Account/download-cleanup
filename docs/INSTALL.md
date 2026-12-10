@@ -8,7 +8,7 @@ Nothing per-machine is ever edited inside the project folder, so the project can
 
 ## Prerequisites
 
-- A Chromium-based browser (Brave, Chrome, Chromium, Edge).
+- A Chromium-based browser (Brave, Chrome, Chromium, Edge) and/or Firefox.
 - The project folder, synced or copied to the computer.
 - A .NET 10 SDK is only needed for *building* the native helper (the helper targets .NET 10). Running it does not require one: the published helper is a self-contained executable. Verify with:
 
@@ -20,10 +20,10 @@ Nothing per-machine is ever edited inside the project folder, so the project can
 
 ## Two kinds of computers
 
-- **Development machines** share the project folder through the sync. The browser loads the extension directly from `extension\` (Load unpacked), and `installer\install-native-host.ps1` / `.sh` deploys only the native host locally.
+- **Development machines** share the project folder through the sync. The browser loads the extension directly from `extension\` (Load unpacked in Chromium-based browsers; Load Temporary Add-on in Firefox via `about:debugging`), and `installer\install-native-host.ps1` / `.sh` deploys only the native host locally.
   - Extension-only change: reload the unpacked extension in the browser; no rebuild, no installer run.
   - Native-host change: `dotnet publish`, then re-run the installer script.
-- **End-user machines** have no project folder. They download the single-file helper (`DownloadCleanup-<version>-win-x64.exe`, or the Linux binary for their architecture), run it once with `install`, and load the extension from the locally deployed `%LOCALAPPDATA%\DownloadCleanup\extension` (Linux: `~/.local/share/DownloadCleanup/extension`).
+- **End-user machines** have no project folder. They download the single-file helper (`DownloadCleanup-<version>-win-x64.exe`, or the Linux binary for their architecture), run it once with `install`, and load the extension from the locally deployed `%LOCALAPPDATA%\DownloadCleanup\extension` (Linux: `~/.local/share/DownloadCleanup/extension`). Firefox installs the signed add-on from addons.mozilla.org instead; the helper installer only registers the native host.
   - Any change (extension or host) ships as a new release: rebuild the helper — extension files are embedded into it at build time — and the user re-runs `install` to refresh the deployment.
 
 Keep exactly one loaded extension entry per browser; on development machines that should be the one loaded from the project folder. Changing the extension ID (for example by adding or changing the `key` in `manifest.json`) makes the browser treat it as a new extension, and its stored settings, rules, and queue do not carry over from the old one.
@@ -54,7 +54,15 @@ Keep exactly one loaded extension entry per browser; on development machines tha
    kapodfmhkhfpnphneadfnnbdjbfahbep
    ```
 
-   The extension's `manifest.json` contains a `key` field, so the unpacked extension ID is **the same on every machine and browser**. The installers offer this pinned ID as the default, so the ID only needs to be copied once, if at all.
+   The extension's `manifest.json` contains a `key` field, so the unpacked extension ID is **the same on every machine and Chromium-based browser**. The installers offer this pinned ID as the default, so the ID only needs to be copied once, if at all.
+
+   For Firefox, open:
+
+   ```text
+   about:debugging#/runtime/this-firefox
+   ```
+
+   Choose **Load Temporary Add-on** and select `extension\manifest.json`. Firefox identifies the add-on by `browser_specific_settings.gecko.id` (`download-cleanup@bro-account.github.io`). Temporary add-ons disappear when Firefox restarts; permanent use requires the signed add-on from addons.mozilla.org.
 
 The extension folder is read-only for setup purposes and stays where it is; later project updates simply appear after a reload of the extension.
 
@@ -85,16 +93,18 @@ The installer prompts for the extension ID and then:
    Linux:   ~/.local/share/DownloadCleanup/DownloadCleanup.Host
    ```
 
-2. Generates the native messaging manifest next to it (pointing to the local binary and your extension ID).
+2. Generates the native messaging manifests next to it (pointing to the local binary and your extension IDs).
 
-3. Registers the manifest for every Chromium-based browser found on the machine:
+3. Registers the manifests for every supported browser on the machine:
 
    ```text
-   Windows registry:  HKCU\Software\<browser>\NativeMessagingHosts\com.downloadcleanup.host
-   Linux config:      ~/.config/<browser>/NativeMessagingHosts/com.downloadcleanup.host.json
+   Chromium (Windows): HKCU\Software\<browser>\NativeMessagingHosts\com.downloadcleanup.host
+   Chromium (Linux):   ~/.config/<browser>/NativeMessagingHosts/com.downloadcleanup.host.json
+   Firefox (Windows):  HKCU\Software\Mozilla\NativeMessagingHosts\com.downloadcleanup.host
+   Firefox (Linux):    ~/.mozilla/native-messaging-hosts/com.downloadcleanup.host.json
    ```
 
-   for Chromium, Brave, Google Chrome, and Microsoft Edge (existing configurations only on Linux; Chromium as fallback).
+   Chromium-based registration covers Chromium, Brave, Google Chrome, and Microsoft Edge (existing configurations only on Linux; Chromium as fallback). Firefox registration uses `allowed_extensions` with the add-on ID from `extension\manifest.json`; on Linux it is written when a Firefox configuration exists.
 
 4. Leaves the helper's own `config.json` and `audit.log` untouched.
 
@@ -115,13 +125,14 @@ These settings are stored in the extension on this machine and sent to the nativ
 
 ## 4. Reload and test
 
-1. Return to:
+1. Return to the browser's extension page:
 
    ```text
-   brave://extensions
+   brave://extensions                    (Chromium-based)
+   about:debugging#/runtime/this-firefox  (Firefox)
    ```
 
-2. Reload Download Cleanup.
+2. Reload Download Cleanup (Chromium) or the temporary add-on (Firefox).
 
 3. Click the extension toolbar icon and confirm the Download Cleanup window opens.
 
@@ -171,6 +182,7 @@ dotnet publish -c Release -r linux-arm64 --self-contained true \
 ## Linux specifics
 
 - Configuration and audit log live in `~/.config/DownloadCleanup/` (`config.json`, `audit.log`), following the XDG convention; `$XDG_CONFIG_HOME` is respected. The deployed host binary lives in `~/.local/share/DownloadCleanup/`.
+- Firefox native messaging uses `~/.mozilla/native-messaging-hosts/` (not XDG). With Snap or Flatpak Firefox, the manifest must live inside that sandbox's home (for example `~/.var/app/org.mozilla.firefox/.mozilla/native-messaging-hosts/` for Flatpak), and the host binary must be reachable from the sandbox.
 - Opening files uses `xdg-open` (part of `xdg-utils`).
 - ZIP extraction is native; `.7z`/`.rar` require `7zz` (7-Zip for Linux) or `7z`/`7za` (p7zip) on the PATH.
 - Path comparisons are case-sensitive on Linux, matching Unix file system semantics. Linux absolute paths such as `/home/you/Downloads` are accepted in the extension Settings.
@@ -183,7 +195,7 @@ dotnet publish -c Release -r linux-arm64 --self-contained true \
 - Automatic rule results should create a cleanup-result card with an Open button.
 - Stable-name replacement can rename a file such as `Setup (1).exe` back to `Setup.exe`.
 - After such a rename, the browser's original Downloads-page Open action may point to the removed `(1)` name. Use the Open button in Download Cleanup instead.
-- If the extension cannot reach the native helper, its toolbar button shows a persistent red `!` badge and the service-worker console logs the underlying error. Re-run the installer, reload the extension, and retry; the badge clears automatically after the next successful native-host exchange. A normal scan that finds no cleanup card does not show the badge.
+- If the extension cannot reach the native helper, its toolbar button shows a persistent red `!` badge and the background/service-worker console logs the underlying error. Re-run the installer, reload the extension, and retry; the badge clears automatically after the next successful native-host exchange. A normal scan that finds no cleanup card does not show the badge.
 
 ## Migrating rules and settings to a new extension ID
 
@@ -198,6 +210,8 @@ Extension storage lives per extension ID, so when the ID changes (for example wh
    ```js
    copy(await chrome.storage.local.get(null))
    ```
+
+   In Firefox, open the add-on's inspector from `about:debugging#/runtime/this-firefox` and use `browser.storage.local.get(null)` instead of the `chrome.*` call.
 
    If `copy()` is unavailable, run `(await chrome.storage.local.get(null))` and use "Copy object" on the printed result. Save it as a `.json` file.
 
@@ -249,17 +263,19 @@ For computers that do not have the synced project folder — for example users w
      ```
 
    - extracts the embedded browser extension to the local deployment directory;
-   - generates the native messaging manifest for the pinned extension ID;
-   - registers every Chromium-based browser (Brave, Chrome, Chromium, Edge; on Linux only those with an existing configuration, with Chromium as fallback).
+   - generates the native messaging manifests for the pinned Chromium ID and the Firefox add-on ID;
+   - registers every Chromium-based browser (Brave, Chrome, Chromium, Edge; on Linux only those with an existing configuration, with Chromium as fallback) and Firefox (registry on Windows; `~/.mozilla` on Linux when present).
 
    No prompts, no per-machine configuration.
 
-3. In the browser: enable Developer mode, click **Load unpacked**, and select:
+3. In the browser: for Chromium-based browsers enable Developer mode, click **Load unpacked**, and select:
 
    ```text
    Windows: %LOCALAPPDATA%\DownloadCleanup\extension
    Linux:   ~/.local/share/DownloadCleanup/extension
    ```
+
+   For Firefox, install the signed add-on from addons.mozilla.org, or load the deployed `extension\manifest.json` temporarily via `about:debugging#/runtime/this-firefox` for development.
 
    The loaded extension always has the pinned ID, matching the pre-generated manifest.
 

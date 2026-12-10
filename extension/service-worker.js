@@ -1,3 +1,7 @@
+// Firefox exposes the promise-based browser.* namespace; Chromium exposes
+// browser.* from Chrome 148 on, and promise-based chrome.* before that.
+const extensionApi = globalThis.browser ?? globalThis.chrome;
+
 const HOST_NAME = "com.downloadcleanup.host";
 
 const QUEUE_KEY = "cleanupQueue";
@@ -29,7 +33,7 @@ function mutateQueue(transform) {
     const queue = await getQueue();
     const result = transform(queue);
 
-    await chrome.storage.local.set({ [QUEUE_KEY]: queue });
+    await extensionApi.storage.local.set({ [QUEUE_KEY]: queue });
 
     return result;
   });
@@ -43,13 +47,13 @@ function mutateQueue(transform) {
 /**
  * A completed download becomes eligible only after Chrome has finalized it.
  */
-chrome.downloads.onChanged.addListener(async (delta) => {
+extensionApi.downloads.onChanged.addListener(async (delta) => {
   if (delta.state?.current !== "complete") {
     return;
   }
 
   try {
-    const [download] = await chrome.downloads.search({ id: delta.id });
+    const [download] = await extensionApi.downloads.search({ id: delta.id });
 
     if (!download?.filename) {
       return;
@@ -64,19 +68,19 @@ chrome.downloads.onChanged.addListener(async (delta) => {
 /**
  * Toolbar button opens the same persistent cleanup window.
  */
-chrome.action.onClicked.addListener(async () => {
+extensionApi.action.onClicked.addListener(async () => {
   await openCleanupWindow({ focus: true });
 });
 
-chrome.windows.onRemoved.addListener(async (windowId) => {
-  const stored = await chrome.storage.session.get(WINDOW_ID_KEY);
+extensionApi.windows.onRemoved.addListener(async (windowId) => {
+  const stored = await extensionApi.storage.session.get(WINDOW_ID_KEY);
 
   if (stored[WINDOW_ID_KEY] === windowId) {
-    await chrome.storage.session.remove(WINDOW_ID_KEY);
+    await extensionApi.storage.session.remove(WINDOW_ID_KEY);
   }
 });
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
   handleUiMessage(message)
     .then(sendResponse)
     .catch((error) => {
@@ -342,11 +346,11 @@ async function alwaysReplaceStableName(cardId) {
       createdAt: new Date().toISOString()
     });
 
-    await chrome.storage.local.set({ [RULES_KEY]: rules });
+    await extensionApi.storage.local.set({ [RULES_KEY]: rules });
   } else if (!existingRule.enabled) {
     // "Always" must also re-enable a rule the user disabled earlier.
     existingRule.enabled = true;
-    await chrome.storage.local.set({ [RULES_KEY]: rules });
+    await extensionApi.storage.local.set({ [RULES_KEY]: rules });
   }
 
   const result = await replaceStableName(cardId);
@@ -395,11 +399,11 @@ async function alwaysDeleteVersioned(cardId) {
       createdAt: new Date().toISOString()
     });
 
-    await chrome.storage.local.set({ [RULES_KEY]: rules });
+    await extensionApi.storage.local.set({ [RULES_KEY]: rules });
   } else if (!existingRule.enabled) {
     // "Always" must also re-enable a rule the user disabled earlier.
     existingRule.enabled = true;
-    await chrome.storage.local.set({ [RULES_KEY]: rules });
+    await extensionApi.storage.local.set({ [RULES_KEY]: rules });
   }
 
   return deleteAllVersionedCandidates(cardId, {
@@ -509,7 +513,7 @@ async function dismissCard(cardId) {
 
 async function callNativeHost(message) {
   try {
-    const response = await chrome.runtime.sendNativeMessage(HOST_NAME, message);
+    const response = await extensionApi.runtime.sendNativeMessage(HOST_NAME, message);
 
     if (!response || typeof response !== "object" || Array.isArray(response)) {
       throw new Error("The native helper returned an invalid response.");
@@ -539,9 +543,9 @@ async function showNativeHostError(detail) {
   );
 
   try {
-    await chrome.action.setBadgeBackgroundColor({ color: "#c62828" });
-    await chrome.action.setBadgeText({ text: "!" });
-    await chrome.action.setTitle({
+    await extensionApi.action.setBadgeBackgroundColor({ color: "#c62828" });
+    await extensionApi.action.setBadgeText({ text: "!" });
+    await extensionApi.action.setTitle({
       title: "Download Cleanup: native helper unavailable"
     });
   } catch (error) {
@@ -551,8 +555,8 @@ async function showNativeHostError(detail) {
 
 async function clearNativeHostError() {
   try {
-    await chrome.action.setBadgeText({ text: "" });
-    await chrome.action.setTitle({ title: "Open Download Cleanup" });
+    await extensionApi.action.setBadgeText({ text: "" });
+    await extensionApi.action.setTitle({ title: "Open Download Cleanup" });
   } catch (error) {
     console.error("Unable to clear the Download Cleanup error badge:", error);
   }
@@ -574,7 +578,7 @@ async function appendCard(card) {
 }
 
 async function getQueue() {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [QUEUE_KEY]: []
   });
 
@@ -597,7 +601,7 @@ async function updateCard(cardId, transform) {
 }
 
 async function getRules() {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [RULES_KEY]: []
   });
 
@@ -605,7 +609,7 @@ async function getRules() {
 }
 
 async function getSettings() {
-  const result = await chrome.storage.local.get({
+  const result = await extensionApi.storage.local.get({
     [SETTINGS_KEY]: DEFAULT_SETTINGS
   });
 
@@ -694,27 +698,27 @@ function samePath(left, right) {
 
 function openCleanupWindow({ focus = false } = {}) {
   const operation = windowOperationTail.then(async () => {
-    const stored = await chrome.storage.session.get(WINDOW_ID_KEY);
+    const stored = await extensionApi.storage.session.get(WINDOW_ID_KEY);
     const existingId = stored[WINDOW_ID_KEY];
 
     if (existingId != null) {
       try {
         // Checking existence does not bring an existing window to the front.
-        await chrome.windows.get(existingId);
+        await extensionApi.windows.get(existingId);
 
         if (focus) {
-          await chrome.windows.update(existingId, { focused: true });
+          await extensionApi.windows.update(existingId, { focused: true });
         }
 
         return;
       } catch {
         // The previously stored window no longer exists.
-        await chrome.storage.session.remove(WINDOW_ID_KEY);
+        await extensionApi.storage.session.remove(WINDOW_ID_KEY);
       }
     }
 
-    const created = await chrome.windows.create({
-      url: chrome.runtime.getURL("cleanup.html"),
+    const created = await extensionApi.windows.create({
+      url: extensionApi.runtime.getURL("cleanup.html"),
       type: "popup",
       width: 760,
       height: 700,
@@ -725,7 +729,7 @@ function openCleanupWindow({ focus = false } = {}) {
       throw new Error("Could not create the Download Cleanup window.");
     }
 
-    await chrome.storage.session.set({
+    await extensionApi.storage.session.set({
       [WINDOW_ID_KEY]: created.id
     });
   });

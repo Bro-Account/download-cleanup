@@ -27,8 +27,8 @@ download-cleanup\
 ├── installer\
 │   ├── install-native-host.ps1   (Windows: prompts for the extension ID,
 │   │                               deploys the helper into %LOCALAPPDATA%,
-│   │                               registers Brave/Chrome/Chromium/Edge;
-│   │                               re-runnable)
+│   │                               registers Brave/Chrome/Chromium/Edge and
+│   │                               Firefox; re-runnable)
 │   ├── install-native-host.sh    (Linux: same for ~/.local/share)
 │   ├── uninstall-native-host.ps1 (Windows: removes the local deployment)
 │   └── uninstall-native-host.sh  (Linux: same)
@@ -94,6 +94,9 @@ extension\options.css
 5. Click the reload icon.
 
 6. Reopen the Download Cleanup window if it was already open.
+
+For Firefox, reload the temporary add-on from
+`about:debugging#/runtime/this-firefox` instead.
 
 No native-helper rebuild is required for extension-only changes during development.
 
@@ -234,6 +237,20 @@ The displayed path should point to:
 
 ```text
 %LOCALAPPDATA%\DownloadCleanup\com.downloadcleanup.host.json
+```
+
+Verify the Firefox registration:
+
+```powershell
+reg query `
+  "HKCU\Software\Mozilla\NativeMessagingHosts\com.downloadcleanup.host" `
+  /ve
+```
+
+The displayed path should point to:
+
+```text
+%LOCALAPPDATA%\DownloadCleanup\com.downloadcleanup.host.firefox.json
 ```
 
 ## Troubleshooting

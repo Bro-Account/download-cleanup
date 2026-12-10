@@ -2,7 +2,7 @@
 
 **Status date:** December 7, 2026  
 **Platform:** Windows and Linux (native helper is one shared C# codebase, published per platform)  
-**Browser:** Brave (Windows); any Chromium-based browser (Linux)  
+**Browser:** Chromium-based browsers and Firefox (Windows and Linux)  
 **Project type:** Manifest V3 Chromium extension plus a C# Native Messaging helper
 
 ## Purpose
@@ -16,7 +16,7 @@ The project instead performs cleanup analysis after a download completes.
 ## Core behavior
 
 1. Brave reports a completed download to the extension.
-2. The extension sends the final path, its managed-folder list, and its behavior settings to the Windows helper.
+2. The extension sends the final path, its managed-folder list, and its behavior settings to the native helper.
 3. The helper confirms that the download is inside a configured managed root.
 4. If the download is a supported archive containing a single installer, the helper extracts, renames, time-stamps, and deletes the archive, then continues with the extracted installer.
 5. The helper searches the download's actual directory for compatible older files.
@@ -169,8 +169,8 @@ download-cleanup\
 ├── installer\
 │   ├── install-native-host.ps1   (Windows: prompts for the extension ID,
 │   │                               deploys the helper into %LOCALAPPDATA%,
-│   │                               registers Brave/Chrome/Chromium/Edge;
-│   │                               re-runnable)
+│   │                               registers Brave/Chrome/Chromium/Edge and
+│   │                               Firefox; re-runnable)
 │   ├── install-native-host.sh    (Linux: same for ~/.local/share and
 │   │                               ~/.config/<browser> manifests)
 │   ├── uninstall-native-host.ps1 (Windows: removes the local deployment)
@@ -247,9 +247,18 @@ The Brave Native Messaging registration is under:
 HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.downloadcleanup.host
 ```
 
+Firefox uses its own manifest with `allowed_extensions` and registers under:
+
+```text
+Windows: HKCU\Software\Mozilla\NativeMessagingHosts\com.downloadcleanup.host
+Linux:   ~/.mozilla/native-messaging-hosts/com.downloadcleanup.host.json
+```
+
+The Firefox add-on ID is declared as `browser_specific_settings.gecko.id` in `extension\manifest.json` (`download-cleanup@bro-account.github.io`); the host installer reads it from there.
+
 ## Development workflow
 
-- Change extension files, then reload in `brave://extensions`.
+- Change extension files, then reload in `brave://extensions` (Chromium-based) or `about:debugging` (Firefox).
 - Change native-helper files, then rebuild with `dotnet publish` (the installers rebuild automatically when an SDK is present and the source is newer than the published binary).
 - After host changes, rerun `installer\install-native-host.ps1` (or `.sh`) on each machine to refresh the local deployment; nothing per-machine is ever edited inside the synced project folder.
 - Change `config.json`, then download a new file; no extension reload is required.
@@ -266,6 +275,7 @@ HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\com.downloadclean
 - Only ZIP is supported without 7-Zip installed; `.7z`/`.rar` need 7-Zip and the corresponding setting.
 - Archive extraction only applies to archives with a single installer; multi-file archives are never touched, and folder-wrapped archives only with the opt-in subfolders setting.
 - Renaming only bridges a version-like tail between installer name and archive name; purely alphabetic differences are never renamed.
+- Permanent Firefox installation requires the signed add-on from addons.mozilla.org; a temporary add-on loaded through `about:debugging` disappears when Firefox restarts.
 
 ## Suggested future-chat prompt
 
