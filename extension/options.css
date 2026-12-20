@@ -164,6 +164,20 @@ h3 {
   width: 29%;
 }
 
+/* The archive table has a sixth column, so it trades some width from the
+   pattern and folder columns to keep every column readable. */
+.archive-rules-table .pattern-column {
+  width: 27%;
+}
+
+.archive-rules-table .folder-column {
+  width: 24%;
+}
+
+.replace-column {
+  width: 5rem;
+}
+
 .created-column {
   width: 10.5rem;
 }

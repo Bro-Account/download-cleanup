@@ -115,6 +115,7 @@ internal static class Program
             "deleteFile" => DeleteFile(request),
             "replaceStableName" => ReplaceStableName(request),
             "openFile" => OpenFile(request),
+            "checkPaths" => CheckPaths(request),
             _ => new
             {
                 ok = false,
@@ -156,9 +157,11 @@ internal static class Program
             };
         }
 
+        var downloadDirectory = GetDownloadDirectory(downloadedPath);
+
         var versionedRules = GetApplicableVersionedRules(
             request,
-            GetDownloadDirectory(downloadedPath)
+            downloadDirectory
         );
 
         var archiveSettings = GetArchiveSettings(request);
@@ -209,6 +212,55 @@ internal static class Program
 
             // Outcome.Skipped: the file is either not a supported archive or
             // does not contain a single installer. Normal matching continues.
+        }
+
+        // Rule-based extraction is independent from the single-installer
+        // mechanism above: an explicit rule names archives whose complete
+        // contents should be unpacked into the download folder.
+        if (archiveSettings.RuleExtractionEnabled)
+        {
+            var archiveRules = GetApplicableArchiveRules(
+                request,
+                downloadDirectory
+            );
+
+            if (archiveRules.Count > 0)
+            {
+                var extraction = ArchiveExtractor.TryExtractByRules(
+                    downloadedPath,
+                    archiveRules
+                );
+
+                if (extraction.Outcome == ArchiveOutcome.Extracted)
+                {
+                    AuditLogger.Write(
+                        $"extracted-all | {string.Join(", ", extraction.ExtractedItems!)} | archive={downloadedPath}"
+                    );
+
+                    return new
+                    {
+                        ok = true,
+                        card = (object?)null
+                    };
+                }
+
+                if (extraction.Outcome == ArchiveOutcome.Failed)
+                {
+                    return new
+                    {
+                        ok = true,
+                        card = new
+                        {
+                            kind = "archiveError",
+                            downloadedPath,
+                            downloadedSizeBytes =
+                                new FileInfo(downloadedPath).Length,
+                            managedDirectory = downloadDirectory,
+                            error = extraction.Error
+                        }
+                    };
+                }
+            }
         }
 
         return new
@@ -359,7 +411,8 @@ internal static class Program
             Enabled: IsTrue(request, "archiveExtraction"),
             Lenient: IsTrue(request, "archiveLenient"),
             Allow7Zip: IsTrue(request, "archiveAllow7Zip"),
-            AllowSubfolders: IsTrue(request, "archiveAllowSubfolders")
+            AllowSubfolders: IsTrue(request, "archiveAllowSubfolders"),
+            RuleExtractionEnabled: IsTrue(request, "archiveRuleExtraction")
         );
     }
 
@@ -456,6 +509,112 @@ internal static class Program
         }
 
         return rules;
+    }
+
+    private static List<ArchiveRule> GetApplicableArchiveRules(
+        JsonElement request,
+        string downloadDirectory
+    )
+    {
+        var rules = new List<ArchiveRule>();
+
+        if (!request.TryGetProperty("archiveRules", out var rulesElement) ||
+            rulesElement.ValueKind != JsonValueKind.Array)
+        {
+            return rules;
+        }
+
+        foreach (var ruleElement in rulesElement.EnumerateArray())
+        {
+            if (!ruleElement.TryGetProperty(
+                    "managedDirectory",
+                    out var managedDirectoryElement
+                ) ||
+                !ruleElement.TryGetProperty("pattern", out var patternElement))
+            {
+                continue;
+            }
+
+            var ruleDirectory = managedDirectoryElement.GetString();
+            var pattern = patternElement.GetString();
+
+            if (string.IsNullOrWhiteSpace(ruleDirectory) ||
+                string.IsNullOrWhiteSpace(pattern))
+            {
+                continue;
+            }
+
+            try
+            {
+                ruleDirectory = Path.TrimEndingDirectorySeparator(
+                    Path.GetFullPath(ruleDirectory)
+                );
+            }
+            catch
+            {
+                continue;
+            }
+
+            if (!string.Equals(
+                    ruleDirectory,
+                    downloadDirectory,
+                    AppPlatform.PathComparison))
+            {
+                continue;
+            }
+
+            var replaceExisting =
+                ruleElement.TryGetProperty(
+                    "replaceExisting",
+                    out var replaceElement
+                ) &&
+                replaceElement.ValueKind == JsonValueKind.True;
+
+            rules.Add(new ArchiveRule(pattern, replaceExisting));
+        }
+
+        return rules;
+    }
+
+    private static object CheckPaths(JsonElement request)
+    {
+        var paths = new List<string>();
+
+        if (request.TryGetProperty("paths", out var pathsElement) &&
+            pathsElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pathElement in pathsElement.EnumerateArray())
+            {
+                var path = pathElement.GetString();
+
+                if (!string.IsNullOrWhiteSpace(path))
+                {
+                    paths.Add(path);
+                }
+            }
+        }
+
+        return new
+        {
+            ok = true,
+            results = paths.Select(path => new
+            {
+                path,
+                exists = IsExistingDirectory(path)
+            }).ToList()
+        };
+    }
+
+    private static bool IsExistingDirectory(string path)
+    {
+        try
+        {
+            return Directory.Exists(Path.GetFullPath(path));
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private static object DeleteFile(JsonElement request)
@@ -754,6 +913,26 @@ internal static class DownloadMatcher
                 pattern = rule.Pattern,
                 candidates
             };
+        }
+
+        return null;
+    }
+
+    public static ArchiveRule? FindMatchingArchiveRule(
+        string archivePath,
+        IReadOnlyList<ArchiveRule> rules
+    )
+    {
+        var filename = Path.GetFileName(archivePath);
+
+        foreach (var rule in rules)
+        {
+            // Reuse the cleanup-rule validation: <version> must capture a
+            // version-like value, while <variable> accepts any text.
+            if (TryCreateManualPatternSignature(rule.Pattern, filename, out _))
+            {
+                return rule;
+            }
         }
 
         return null;
@@ -1425,8 +1604,30 @@ internal sealed record ArchiveSettings(
     bool Enabled,
     bool Lenient,
     bool Allow7Zip,
-    bool AllowSubfolders
+    bool AllowSubfolders,
+    bool RuleExtractionEnabled
 );
+
+internal sealed record ArchiveRule(
+    string Pattern,
+    bool ReplaceExisting
+);
+
+internal sealed record ArchiveRuleExtractionResult(
+    ArchiveOutcome Outcome,
+    IReadOnlyList<string>? ExtractedItems = null,
+    string? Error = null)
+{
+    public static ArchiveRuleExtractionResult Extracted(
+        IReadOnlyList<string> items) =>
+        new(ArchiveOutcome.Extracted, ExtractedItems: items);
+
+    public static ArchiveRuleExtractionResult Skipped() =>
+        new(ArchiveOutcome.Skipped);
+
+    public static ArchiveRuleExtractionResult Failed(string error) =>
+        new(ArchiveOutcome.Failed, Error: error);
+}
 
 internal sealed record ArchiveExtractionResult(
     ArchiveOutcome Outcome,
@@ -1544,6 +1745,521 @@ internal static class ArchiveExtractor
         {
             return ArchiveExtractionResult.Failed(exception.Message);
         }
+    }
+
+    /// <summary>
+    /// Extracts the complete contents of an archive that matches a manual
+    /// extraction rule. Every entry is extracted into a staging directory on
+    /// the archive's volume, then the top-level items are moved into the
+    /// download folder and stamped with the archive's download time.
+    /// </summary>
+    public static ArchiveRuleExtractionResult TryExtractByRules(
+        string archivePath,
+        IReadOnlyList<ArchiveRule> rules
+    )
+    {
+        var matchingRule = DownloadMatcher.FindMatchingArchiveRule(
+            archivePath,
+            rules
+        );
+
+        if (matchingRule is null)
+        {
+            return ArchiveRuleExtractionResult.Skipped();
+        }
+
+        var extension = Path.GetExtension(archivePath)
+            .ToLowerInvariant();
+
+        var isZip = extension == ".zip";
+        var isSevenZipArchive = SevenZipExtensions.Contains(extension);
+
+        if (!isZip && !isSevenZipArchive)
+        {
+            return ArchiveRuleExtractionResult.Skipped();
+        }
+
+        string? sevenZipPath = null;
+
+        if (isSevenZipArchive)
+        {
+            sevenZipPath = FindSevenZip();
+
+            if (sevenZipPath is null)
+            {
+                return ArchiveRuleExtractionResult.Failed(
+                    "7-Zip is required to extract this archive. Install " +
+                    "7-Zip and try again."
+                );
+            }
+        }
+
+        try
+        {
+            return ExtractAllByRule(
+                archivePath,
+                isZip,
+                sevenZipPath,
+                matchingRule.ReplaceExisting
+            );
+        }
+        catch (Exception exception)
+        {
+            return ArchiveRuleExtractionResult.Failed(exception.Message);
+        }
+    }
+
+    private static ArchiveRuleExtractionResult ExtractAllByRule(
+        string archivePath,
+        bool isZip,
+        string? sevenZipPath,
+        bool replaceExisting
+    )
+    {
+        var archiveDirectory = Path.GetDirectoryName(archivePath)
+            ?? throw new InvalidOperationException(
+                "The archive does not have a parent directory."
+            );
+
+        var stagingDirectory = CreateStagingDirectory(archiveDirectory);
+
+        try
+        {
+            if (isZip)
+            {
+                ExtractZipAll(archivePath, stagingDirectory);
+            }
+            else
+            {
+                ExtractSevenZipAll(
+                    sevenZipPath!,
+                    archivePath,
+                    stagingDirectory
+                );
+            }
+
+            var topLevelItems = Directory
+                .EnumerateFileSystemEntries(stagingDirectory)
+                .ToList();
+
+            if (topLevelItems.Count == 0)
+            {
+                throw new InvalidOperationException(
+                    "The archive contains no files."
+                );
+            }
+
+            var archiveTime = File.GetLastWriteTimeUtc(archivePath);
+
+            var conflict = FindExtractionConflict(
+                topLevelItems,
+                archiveDirectory,
+                archiveTime,
+                replaceExisting
+            );
+
+            if (conflict is not null)
+            {
+                return ArchiveRuleExtractionResult.Failed(conflict);
+            }
+
+            foreach (var item in topLevelItems)
+            {
+                var target = Path.Combine(
+                    archiveDirectory,
+                    Path.GetFileName(item)
+                );
+
+                if (Directory.Exists(item))
+                {
+                    MoveDirectoryMerging(item, target);
+                }
+                else
+                {
+                    File.Move(item, target, overwrite: true);
+                }
+            }
+
+            // The archive's modification time is the download time. Only the
+            // top-level items are stamped; nested entries keep the times they
+            // had inside the archive.
+            foreach (var item in topLevelItems)
+            {
+                SetArchiveTimestamps(
+                    Path.Combine(
+                        archiveDirectory,
+                        Path.GetFileName(item)
+                    ),
+                    archiveTime
+                );
+            }
+
+            try
+            {
+                File.Delete(archivePath);
+            }
+            catch (Exception exception)
+            {
+                return ArchiveRuleExtractionResult.Failed(
+                    $"The contents were extracted, but the archive could " +
+                    $"not be deleted: {exception.Message}"
+                );
+            }
+
+            return ArchiveRuleExtractionResult.Extracted(
+                topLevelItems
+                    .Select(Path.GetFileName)
+                    .OfType<string>()
+                    .ToList()
+            );
+        }
+        finally
+        {
+            TryDeleteDirectory(stagingDirectory);
+        }
+    }
+
+    private static string CreateStagingDirectory(string archiveDirectory)
+    {
+        var tempRoot = Path.GetTempPath();
+
+        // Stage on the archive's volume so placing the extracted items is a
+        // rename instead of a cross-volume copy.
+        var stagingParent =
+            string.Equals(
+                GetVolumeRoot(archiveDirectory),
+                GetVolumeRoot(tempRoot),
+                AppPlatform.PathComparison
+            )
+                ? tempRoot
+                : archiveDirectory;
+
+        var stagingDirectory = Path.Combine(
+            stagingParent,
+            $".download-cleanup-{Guid.NewGuid():N}"
+        );
+
+        Directory.CreateDirectory(stagingDirectory);
+
+        return stagingDirectory;
+    }
+
+    private static string GetVolumeRoot(string path)
+    {
+        var fullPath = Path.GetFullPath(path);
+
+        if (AppPlatform.IsWindows)
+        {
+            return Path.GetPathRoot(fullPath) ?? string.Empty;
+        }
+
+        // On Unix a filesystem root such as / is shared by many mounts
+        // (for example a tmpfs /tmp), so pick the longest matching mount.
+        var bestRoot = Path.GetPathRoot(fullPath) ?? "/";
+
+        try
+        {
+            foreach (var drive in DriveInfo.GetDrives())
+            {
+                var root = drive.RootDirectory.FullName;
+
+                if (root.Length > bestRoot.Length &&
+                    fullPath.StartsWith(root, StringComparison.Ordinal))
+                {
+                    bestRoot = root;
+                }
+            }
+        }
+        catch
+        {
+            // Fall back to the filesystem root.
+        }
+
+        return bestRoot;
+    }
+
+    private static string? FindExtractionConflict(
+        IReadOnlyList<string> topLevelItems,
+        string destinationDirectory,
+        DateTime archiveTime,
+        bool replaceExisting
+    )
+    {
+        foreach (var item in topLevelItems)
+        {
+            var target = Path.Combine(
+                destinationDirectory,
+                Path.GetFileName(item)
+            );
+
+            var conflict = Directory.Exists(item)
+                ? FindDirectoryConflict(
+                    item,
+                    target,
+                    archiveTime,
+                    replaceExisting
+                )
+                : FindFileConflict(
+                    item,
+                    target,
+                    archiveTime,
+                    replaceExisting
+                );
+
+            if (conflict is not null)
+            {
+                return conflict;
+            }
+        }
+
+        return null;
+    }
+
+    private static string? FindFileConflict(
+        string sourceFile,
+        string targetPath,
+        DateTime archiveTime,
+        bool replaceExisting
+    )
+    {
+        var name = Path.GetFileName(sourceFile);
+
+        if (Directory.Exists(targetPath))
+        {
+            return $"A folder named {name} already exists in the download " +
+                "folder.";
+        }
+
+        if (!File.Exists(targetPath))
+        {
+            return null;
+        }
+
+        if (!replaceExisting)
+        {
+            return $"{name} already exists in the download folder. Enable " +
+                "\"Replace existing files\" in the rule to overwrite it.";
+        }
+
+        if (File.GetLastWriteTimeUtc(targetPath) > archiveTime)
+        {
+            return $"{name} already exists and is newer than the archive; " +
+                "it was not overwritten.";
+        }
+
+        return null;
+    }
+
+    private static string? FindDirectoryConflict(
+        string sourceDirectory,
+        string targetDirectory,
+        DateTime archiveTime,
+        bool replaceExisting
+    )
+    {
+        var name = Path.GetFileName(sourceDirectory);
+
+        if (File.Exists(targetDirectory))
+        {
+            return $"A file named {name} already exists in the download " +
+                "folder.";
+        }
+
+        if (!Directory.Exists(targetDirectory))
+        {
+            return null;
+        }
+
+        if (!replaceExisting)
+        {
+            return $"The folder {name} already exists in the download " +
+                "folder. Enable \"Replace existing files\" in the rule to " +
+                "merge into it.";
+        }
+
+        foreach (var sourceFile in Directory.EnumerateFiles(
+                     sourceDirectory,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            var relativePath = Path.GetRelativePath(
+                sourceDirectory,
+                sourceFile
+            );
+
+            var targetFile = Path.Combine(targetDirectory, relativePath);
+
+            if (Directory.Exists(targetFile))
+            {
+                return $"A folder conflicts with the extracted file " +
+                    $"{relativePath}.";
+            }
+
+            if (File.Exists(targetFile) &&
+                File.GetLastWriteTimeUtc(targetFile) > archiveTime)
+            {
+                return $"{relativePath} already exists and is newer than " +
+                    "the archive; it was not overwritten.";
+            }
+        }
+
+        foreach (var sourceSubdirectory in Directory.EnumerateDirectories(
+                     sourceDirectory,
+                     "*",
+                     SearchOption.AllDirectories))
+        {
+            var relativePath = Path.GetRelativePath(
+                sourceDirectory,
+                sourceSubdirectory
+            );
+
+            if (File.Exists(
+                Path.Combine(targetDirectory, relativePath)))
+            {
+                return $"A file conflicts with the extracted folder " +
+                    $"{relativePath}.";
+            }
+        }
+
+        return null;
+    }
+
+    private static void MoveDirectoryMerging(
+        string sourceDirectory,
+        string targetDirectory
+    )
+    {
+        if (!Directory.Exists(targetDirectory))
+        {
+            Directory.Move(sourceDirectory, targetDirectory);
+            return;
+        }
+
+        foreach (var file in Directory.EnumerateFiles(sourceDirectory))
+        {
+            File.Move(
+                file,
+                Path.Combine(targetDirectory, Path.GetFileName(file)),
+                overwrite: true
+            );
+        }
+
+        foreach (var directory in Directory.EnumerateDirectories(
+                     sourceDirectory))
+        {
+            MoveDirectoryMerging(
+                directory,
+                Path.Combine(targetDirectory, Path.GetFileName(directory))
+            );
+        }
+
+        Directory.Delete(sourceDirectory);
+    }
+
+    private static void SetArchiveTimestamps(
+        string path,
+        DateTime archiveTime
+    )
+    {
+        if (Directory.Exists(path))
+        {
+            Directory.SetLastWriteTimeUtc(path, archiveTime);
+
+            try
+            {
+                Directory.SetCreationTimeUtc(path, archiveTime);
+            }
+            catch
+            {
+                // Creation time is not settable on every file system.
+            }
+
+            return;
+        }
+
+        File.SetLastWriteTimeUtc(path, archiveTime);
+
+        try
+        {
+            File.SetCreationTimeUtc(path, archiveTime);
+        }
+        catch
+        {
+            // Creation time is not settable on every file system.
+        }
+    }
+
+    private static void ExtractZipAll(
+        string archivePath,
+        string stagingDirectory
+    )
+    {
+        using var archive = ZipFile.OpenRead(archivePath);
+
+        foreach (var entry in archive.Entries)
+        {
+            var name = entry.FullName.Replace('\\', '/');
+            var trimmedName = name.TrimEnd('/');
+
+            if (trimmedName.Length == 0 || trimmedName == ".")
+            {
+                continue;
+            }
+
+            // Never trust an archive entry path: a rooted or drive-qualified
+            // name would escape the staging directory.
+            var destinationPath = ResolveContainedPath(
+                stagingDirectory,
+                trimmedName
+            );
+
+            if (name.EndsWith('/'))
+            {
+                Directory.CreateDirectory(destinationPath);
+                continue;
+            }
+
+            Directory.CreateDirectory(
+                Path.GetDirectoryName(destinationPath)!
+            );
+
+            entry.ExtractToFile(destinationPath, overwrite: true);
+
+            PreserveUnixPermissions(entry, destinationPath);
+        }
+    }
+
+    private static void ExtractSevenZipAll(
+        string sevenZipPath,
+        string archivePath,
+        string stagingDirectory
+    )
+    {
+        // Validate every listed entry before extracting so a malicious
+        // archive cannot write outside the staging directory.
+        var listing = RunSevenZip(
+            sevenZipPath,
+            ["l", "-slt", "-sccUTF-8", "--", archivePath],
+            600_000
+        );
+
+        foreach (var entry in ParseSevenZipListing(listing))
+        {
+            var name = entry.Name.Replace('\\', '/').TrimEnd('/');
+
+            if (name.Length == 0 || name == ".")
+            {
+                continue;
+            }
+
+            ResolveContainedPath(stagingDirectory, name);
+        }
+
+        RunSevenZip(
+            sevenZipPath,
+            ["x", "-y", $"-o{stagingDirectory}", "--", archivePath],
+            600_000
+        );
     }
 
     private static (string? Entry, string? Error) DetectZipInstaller(
@@ -1962,7 +2678,8 @@ internal static class ArchiveExtractor
 
     private static string RunSevenZip(
         string sevenZipPath,
-        IReadOnlyList<string> arguments)
+        IReadOnlyList<string> arguments,
+        int timeoutMilliseconds = 60_000)
     {
         var startInfo = new ProcessStartInfo
         {
@@ -1990,7 +2707,7 @@ internal static class ArchiveExtractor
         var outputTask = process.StandardOutput.ReadToEndAsync();
         var errorTask = process.StandardError.ReadToEndAsync();
 
-        if (!process.WaitForExit(60_000))
+        if (!process.WaitForExit(timeoutMilliseconds))
         {
             try
             {
@@ -2002,7 +2719,8 @@ internal static class ArchiveExtractor
             }
 
             throw new TimeoutException(
-                "7-Zip did not finish within 60 seconds."
+                $"7-Zip did not finish within " +
+                $"{timeoutMilliseconds / 1000} seconds."
             );
         }
 

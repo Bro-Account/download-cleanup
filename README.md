@@ -19,6 +19,11 @@ one time, or automatically through a rule.
   timestamp, and the archive is deleted. An opt-in setting also accepts the
   installer sitting inside a subfolder. `.7z`/`.rar` work the same way when
   7-Zip is installed.
+- **Archives matching a manual extraction rule** — an archive matching your
+  own `<version>` pattern (for example `SomeGame-<version>-setup.zip`) is
+  unpacked completely. Its top-level files and folders inherit the archive's
+  download time so the set sorts together, and the archive is deleted.
+  Optionally replaces existing files.
 
 ## Safety model
 

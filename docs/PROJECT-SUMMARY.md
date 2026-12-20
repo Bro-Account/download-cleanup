@@ -18,7 +18,7 @@ The project instead performs cleanup analysis after a download completes.
 1. Brave reports a completed download to the extension.
 2. The extension sends the final path, its managed-folder list, and its behavior settings to the native helper.
 3. The helper confirms that the download is inside a configured managed root.
-4. If the download is a supported archive containing a single installer, the helper extracts, renames, time-stamps, and deletes the archive, then continues with the extracted installer.
+4. If the download is a supported archive containing a single installer, the helper extracts, renames, time-stamps, and deletes the archive, then continues with the extracted installer. Archives matching a manual extraction rule are unpacked completely instead.
 5. The helper searches the download's actual directory for compatible older files.
 6. The extension presents a cleanup card or applies a user-created automatic rule.
 7. The helper directly deletes approved old files or performs a stable-name replacement.
@@ -34,7 +34,7 @@ The extension does not modify Brave's native Save As dialog.
 - Matching is local to the download's actual directory; files in sibling directories are not compared.
 - Retrospective scanning of existing folders and download history is intentionally out of scope for now.
 - Automatic cleanup is enabled only through explicit user-created rules.
-- Archive auto-extraction is the one automatic action that needs no rule; it is controlled by a Settings toggle and only touches archives that contain a single installer.
+- Archive auto-extraction for single-installer archives is the one automatic action that needs no rule; it is controlled by a Settings toggle. Unpacking any other archive completely requires an explicit manual extraction rule.
 
 ## Main cleanup types
 
@@ -132,6 +132,19 @@ Formats and fallback:
 
 Extraction takes precedence over versioned-rule matching of the archive's own filename: once an archive qualifies, the card is built from the extracted installer. Archives that do not qualify (folder-wrapped, multi-file) still participate in normal matching, so existing rules with `.zip` patterns keep working for them.
 
+### Manual extraction rules
+
+Archives that do not qualify for single-installer extraction can be unpacked completely by a manual extraction rule. Rules use the same `<version>`/`<variable>` pattern syntax as cleanup rules and are scoped to one managed folder; `<version>` must still capture a version-like value, while `<variable>` accepts any text.
+
+When a completed archive matches an enabled rule:
+
+1. All entries are extracted into a staging directory on the archive's volume (the system temp directory when it is on the same volume, otherwise a temporary folder next to the archive), so a failed extraction leaves nothing half-written in the download folder.
+2. Every top-level file or folder is moved into the download folder. Nested entries keep the timestamps they had inside the archive.
+3. Each top-level item inherits the archive's modification and creation time (creation time where the file system allows it), so the extracted set sorts together by download time.
+4. The archive is deleted. The audit log records `extracted-all | <items> | archive=<path>`.
+
+A rule can allow replacing existing files. Without it, any name collision aborts the extraction and shows an error card. With it, existing files are overwritten only when they are not newer than the archive, and an existing top-level folder is merged into; files that are no longer part of the archive stay behind. A file newer than the archive always aborts the rule. `.7z`/`.rar` rules require 7-Zip, otherwise an error card is shown. Rule extraction has its own Settings toggle, independent of the single-installer toggle; single-installer extraction takes precedence when both could apply.
+
 ## Rules and settings
 
 Behavior settings and rules are stored in extension storage, not in native-helper `config.json`.
@@ -140,13 +153,14 @@ The Settings page (opened from the Download Cleanup window) supports:
 
 - viewing, enabling, disabling, and deleting rules;
 - editing the managed folders list, including a per-folder checkbox for whether subdirectories are included (default: included);
-- archive extraction settings (enabled, lenient companions, 7-Zip fallback, subfolder-wrapped installers);
-- exporting the rules and settings to a JSON file and importing them again on another computer (the import also accepts a full DevTools storage dump from an older extension version).
+- archive extraction settings (single-installer extraction, lenient companions, 7-Zip fallback, subfolder-wrapped installers, manual extraction rules);
+- exporting the rules and settings to a JSON file and importing them again on another computer (the import also accepts a full DevTools storage dump from an older extension version). On import, entries whose folders do not exist on the current computer can be skipped; the default-on option uses a filesystem check by the native helper.
 
 Rule types currently include:
 
 - stable exact-filename replacement;
-- versioned exact-pattern cleanup.
+- versioned exact-pattern cleanup;
+- complete archive extraction for a matching pattern.
 
 ## Project layout
 

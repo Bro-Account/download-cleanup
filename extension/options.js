@@ -2,6 +2,8 @@
 // browser.* from Chrome 148 on, and promise-based chrome.* before that.
 const extensionApi = globalThis.browser ?? globalThis.chrome;
 
+const HOST_NAME = "com.downloadcleanup.host";
+
 const RULES_KEY = "cleanupRules";
 const SETTINGS_KEY = "cleanupSettings";
 
@@ -10,7 +12,8 @@ const DEFAULT_SETTINGS = {
   archiveExtraction: true,
   archiveLenient: false,
   archiveAllow7Zip: true,
-  archiveAllowSubfolders: false
+  archiveAllowSubfolders: false,
+  archiveRuleExtraction: true
 };
 
 const versionedRulesElement = document.getElementById("versionedRules");
@@ -47,6 +50,38 @@ const archiveAllow7ZipInput = document.getElementById("archiveAllow7Zip");
 
 const archiveAllowSubfoldersInput = document.getElementById(
   "archiveAllowSubfolders"
+);
+
+const archiveRuleExtractionEnabledInput = document.getElementById(
+  "archiveRuleExtractionEnabled"
+);
+
+const addArchiveRuleForm = document.getElementById("addArchiveRuleForm");
+
+const newArchiveRuleDirectoryInput = document.getElementById(
+  "newArchiveRuleDirectory"
+);
+
+const newArchiveRulePatternInput = document.getElementById(
+  "newArchiveRulePattern"
+);
+
+const newArchiveRuleReplaceInput = document.getElementById(
+  "newArchiveRuleReplace"
+);
+
+const saveArchiveRuleButton = document.getElementById(
+  "saveArchiveRuleButton"
+);
+
+const addArchiveRuleMessageElement = document.getElementById(
+  "addArchiveRuleMessage"
+);
+
+const archiveRulesElement = document.getElementById("archiveRules");
+
+const importExistingFoldersOnlyInput = document.getElementById(
+  "importExistingFoldersOnly"
 );
 
 const addVersionedRuleForm = document.getElementById(
@@ -173,7 +208,85 @@ archiveAllowSubfoldersInput.addEventListener("change", () => {
   );
 });
 
+archiveRuleExtractionEnabledInput.addEventListener("change", () => {
+  updateSetting(
+    "archiveRuleExtraction",
+    archiveRuleExtractionEnabledInput.checked
+  );
+});
+
+addArchiveRuleForm.addEventListener("submit", async (event) => {
+  event.preventDefault();
+
+  const managedDirectory = newArchiveRuleDirectoryInput.value.trim();
+  const pattern = newArchiveRulePatternInput.value.trim();
+
+  const validationError = validateManualVersionedRule(
+    managedDirectory,
+    pattern
+  );
+
+  if (validationError) {
+    showAddArchiveRuleMessage(validationError, true);
+    updateArchiveRuleButtonState();
+    return;
+  }
+
+  const result = await extensionApi.storage.local.get({
+    [RULES_KEY]: []
+  });
+
+  const rules = result[RULES_KEY];
+
+  const alreadyExists = rules.some(
+    (rule) =>
+      rule.type === "archiveExtraction" &&
+      samePath(rule.managedDirectory, managedDirectory) &&
+      String(rule.pattern).toLowerCase() === pattern.toLowerCase()
+  );
+
+  if (alreadyExists) {
+    showAddArchiveRuleMessage(
+      "An identical archive extraction rule already exists.",
+      true
+    );
+
+    return;
+  }
+
+  rules.push({
+    id: crypto.randomUUID(),
+    enabled: true,
+    type: "archiveExtraction",
+    managedDirectory,
+    pattern,
+    replaceExisting: newArchiveRuleReplaceInput.checked,
+    createdAt: new Date().toISOString()
+  });
+
+  await extensionApi.storage.local.set({
+    [RULES_KEY]: rules
+  });
+
+  newArchiveRulePatternInput.value = "";
+  newArchiveRuleReplaceInput.checked = false;
+
+  showAddArchiveRuleMessage("Rule saved and enabled.");
+  updateArchiveRuleButtonState();
+});
+
+newArchiveRuleDirectoryInput.addEventListener(
+  "input",
+  updateArchiveRuleButtonState
+);
+
+newArchiveRulePatternInput.addEventListener(
+  "input",
+  updateArchiveRuleButtonState
+);
+
 updateAddDirectoryButtonState();
+updateArchiveRuleButtonState();
 renderSettings();
 render();
 
@@ -267,8 +380,26 @@ importSettingsFileInput.addEventListener("change", async () => {
 
     const transfer = readTransferPayload(data);
 
+    let update = transfer.update;
+    let skippedEntries = 0;
+    let foldersChecked = false;
+
+    if (importExistingFoldersOnlyInput.checked) {
+      try {
+        const filtered = await filterTransferToExistingFolders(update);
+
+        update = filtered.update;
+        skippedEntries = filtered.skippedEntries;
+        foldersChecked = true;
+      } catch (error) {
+        // Importing everything is still possible; the user can uncheck the
+        // option or retry after the native helper is available.
+        console.warn("Could not check folder existence:", error);
+      }
+    }
+
     const confirmed = window.confirm(
-      "Import replaces the rules and settings contained in the file. Continue?"
+      describeImport(update, skippedEntries, foldersChecked)
     );
 
     if (!confirmed) {
@@ -276,20 +407,33 @@ importSettingsFileInput.addEventListener("change", async () => {
       return;
     }
 
-    await extensionApi.storage.local.set(transfer.update);
+    await extensionApi.storage.local.set(update);
 
     // The storage.onChanged listener above re-renders the page.
     const parts = [];
 
-    if (transfer.ruleCount !== null) {
-      parts.push(pluralize(transfer.ruleCount, "rule"));
+    if (update[RULES_KEY]) {
+      parts.push(pluralize(update[RULES_KEY].length, "rule"));
     }
 
-    if (transfer.directoryCount !== null) {
-      parts.push(pluralize(transfer.directoryCount, "managed folder"));
+    if (update[SETTINGS_KEY]) {
+      parts.push(
+        pluralize(
+          update[SETTINGS_KEY].managedDirectories.length,
+          "managed folder"
+        )
+      );
     }
 
-    showTransferMessage(`Imported ${parts.join(" and ")}.`);
+    let message = `Imported ${parts.join(" and ")}.`;
+
+    if (skippedEntries > 0) {
+      message +=
+        ` ${pluralize(skippedEntries, "entry")} skipped because the ` +
+        "folder does not exist on this computer.";
+    }
+
+    showTransferMessage(message);
   } catch (error) {
     showTransferMessage(error.message, true);
   }
@@ -310,6 +454,10 @@ async function render() {
     (rule) => rule.type === "stableNameReplacement"
   );
 
+  const archiveRules = rules.filter(
+    (rule) => rule.type === "archiveExtraction"
+  );
+
   const enabledCount = rules.filter((rule) => rule.enabled).length;
 
   ruleSummaryElement.textContent =
@@ -321,6 +469,7 @@ async function render() {
 
   renderVersionedRules(versionedRules);
   renderStableRules(stableRules);
+  renderArchiveRules(archiveRules);
 }
 
 function renderVersionedRules(rules) {
@@ -433,6 +582,63 @@ function renderStableRuleRow(rule) {
   return row;
 }
 
+function renderArchiveRules(rules) {
+  archiveRulesElement.replaceChildren();
+
+  if (rules.length === 0) {
+    archiveRulesElement.append(
+      renderEmptyState(
+        "No archive extraction rules. Add one above to unpack matching archives completely."
+      )
+    );
+
+    return;
+  }
+
+  const table = createElement("table", "rules-table archive-rules-table");
+
+  const header = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+
+  headerRow.append(
+    tableHeader("Enabled", "enabled-column"),
+    tableHeader("Archive pattern", "pattern-column"),
+    tableHeader("Folder", "folder-column"),
+    tableHeader("Replace", "replace-column"),
+    tableHeader("Created", "created-column"),
+    tableHeader("Actions", "actions-column")
+  );
+
+  header.append(headerRow);
+
+  const body = document.createElement("tbody");
+
+  for (const rule of rules) {
+    body.append(renderArchiveRuleRow(rule));
+  }
+
+  table.append(header, body);
+  archiveRulesElement.append(table);
+}
+
+function renderArchiveRuleRow(rule) {
+  const row = createElement(
+    "tr",
+    rule.enabled ? "" : "disabled"
+  );
+
+  row.append(
+    enabledCell(rule),
+    codeCell(rule.pattern),
+    codeCell(rule.managedDirectory),
+    textCell(rule.replaceExisting ? "Yes" : "No"),
+    textCell(formatCreatedAt(rule.createdAt)),
+    actionsCell(rule)
+  );
+
+  return row;
+}
+
 function enabledCell(rule) {
   const cell = createElement("td", "enabled-column");
 
@@ -443,9 +649,7 @@ function enabledCell(rule) {
   input.checked = Boolean(rule.enabled);
   input.setAttribute(
     "aria-label",
-    `Enable automatic cleanup rule: ${
-      rule.pattern || basename(rule.canonicalPath)
-    }`
+    `Enable rule: ${rule.pattern || basename(rule.canonicalPath)}`
   );
 
   input.addEventListener("change", async () => {
@@ -610,7 +814,7 @@ function validateManualVersionedRule(managedDirectory, pattern) {
   ).length;
 
   if (versionCount !== 1) {
-    return "A manual versioned rule must contain exactly one <version> placeholder.";
+    return "A manual rule must contain exactly one <version> placeholder.";
   }
 
   const literalText = pattern.replace(
@@ -636,6 +840,41 @@ function validateManualVersionedRule(managedDirectory, pattern) {
 function showAddRuleMessage(message, isError = false) {
   addRuleMessageElement.textContent = message;
   addRuleMessageElement.classList.toggle("error", isError);
+}
+
+function updateArchiveRuleButtonState() {
+  const managedDirectory = newArchiveRuleDirectoryInput.value.trim();
+  const pattern = newArchiveRulePatternInput.value.trim();
+
+  const validationError = validateManualVersionedRule(
+    managedDirectory,
+    pattern
+  );
+
+  const hasStartedEnteringRule =
+    managedDirectory.length > 0 || pattern.length > 0;
+
+  const isValid = !validationError;
+
+  saveArchiveRuleButton.disabled = !isValid;
+  saveArchiveRuleButton.classList.toggle("ready", isValid);
+
+  if (!hasStartedEnteringRule) {
+    showAddArchiveRuleMessage("");
+    return;
+  }
+
+  if (validationError) {
+    showAddArchiveRuleMessage(validationError, true);
+    return;
+  }
+
+  showAddArchiveRuleMessage("Rule format is valid.");
+}
+
+function showAddArchiveRuleMessage(message, isError = false) {
+  addArchiveRuleMessageElement.textContent = message;
+  addArchiveRuleMessageElement.classList.toggle("error", isError);
 }
 
 async function getSettings() {
@@ -704,6 +943,10 @@ async function renderSettings() {
   archiveAllow7ZipInput.checked = Boolean(settings.archiveAllow7Zip);
   archiveAllowSubfoldersInput.checked = Boolean(
     settings.archiveAllowSubfolders
+  );
+
+  archiveRuleExtractionEnabledInput.checked = Boolean(
+    settings.archiveRuleExtraction
   );
 
   const extractionDisabled = !archiveExtractionEnabledInput.checked;
@@ -981,6 +1224,128 @@ function readTransferPayload(data) {
           ? settings.managedDirectories.length
           : 0
   };
+}
+
+// Removes managed folders and rules whose folder path does not exist on
+// this computer. The native helper performs the filesystem check because
+// the extension itself has no file access.
+async function filterTransferToExistingFolders(update) {
+  const paths = new Set();
+
+  const settings = update[SETTINGS_KEY];
+
+  if (settings) {
+    for (const directory of settings.managedDirectories) {
+      paths.add(directory.path);
+    }
+  }
+
+  for (const rule of update[RULES_KEY] || []) {
+    if (typeof rule.managedDirectory === "string" && rule.managedDirectory) {
+      paths.add(rule.managedDirectory);
+    }
+  }
+
+  if (paths.size === 0) {
+    return { update, skippedEntries: 0 };
+  }
+
+  const response = await extensionApi.runtime.sendNativeMessage(HOST_NAME, {
+    type: "checkPaths",
+    paths: [...paths]
+  });
+
+  if (!response || response.ok !== true || !Array.isArray(response.results)) {
+    throw new Error(
+      response?.error ||
+        "The native helper did not return folder information."
+    );
+  }
+
+  const existingPaths = new Set(
+    response.results
+      .filter((entry) => entry && entry.exists === true)
+      .map((entry) => String(entry.path))
+  );
+
+  let skippedEntries = 0;
+  const filtered = { ...update };
+
+  if (settings) {
+    const keptDirectories = settings.managedDirectories.filter(
+      (directory) => {
+        const exists = existingPaths.has(directory.path);
+
+        if (!exists) {
+          skippedEntries++;
+        }
+
+        return exists;
+      }
+    );
+
+    filtered[SETTINGS_KEY] = {
+      ...settings,
+      managedDirectories: keptDirectories
+    };
+  }
+
+  if (update[RULES_KEY]) {
+    filtered[RULES_KEY] = update[RULES_KEY].filter((rule) => {
+      const directory = rule.managedDirectory;
+
+      // Rules without a folder cannot be checked; keep them.
+      if (typeof directory !== "string" || !directory) {
+        return true;
+      }
+
+      const exists = existingPaths.has(directory);
+
+      if (!exists) {
+        skippedEntries++;
+      }
+
+      return exists;
+    });
+  }
+
+  return { update: filtered, skippedEntries };
+}
+
+function describeImport(update, skippedEntries, foldersChecked) {
+  const parts = [];
+
+  if (update[RULES_KEY]) {
+    parts.push(pluralize(update[RULES_KEY].length, "rule"));
+  }
+
+  if (update[SETTINGS_KEY]) {
+    parts.push(
+      pluralize(
+        update[SETTINGS_KEY].managedDirectories.length,
+        "managed folder"
+      )
+    );
+  }
+
+  let message = `Import ${parts.join(" and ")}?`;
+
+  if (skippedEntries > 0) {
+    message +=
+      `\n\n${pluralize(skippedEntries, "entry")} will be skipped because ` +
+      "the folder does not exist on this computer. Uncheck the option and " +
+      "import again to keep them.";
+  } else if (!foldersChecked && importExistingFoldersOnlyInput.checked) {
+    message +=
+      "\n\nFolders could not be checked (native helper unavailable), so " +
+      "every entry will be imported.";
+  }
+
+  message +=
+    "\n\nImport replaces the rules and settings contained in the file. " +
+    "Continue?";
+
+  return message;
 }
 
 // Rules from raw DevTools dumps or hand-edited files may miss fields the

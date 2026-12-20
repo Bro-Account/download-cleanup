@@ -14,7 +14,8 @@ const DEFAULT_SETTINGS = {
   archiveExtraction: true,
   archiveLenient: false,
   archiveAllow7Zip: true,
-  archiveAllowSubfolders: false
+  archiveAllowSubfolders: false,
+  archiveRuleExtraction: true
 };
 
 // Serialize all read-modify-write operations on cleanupQueue. Without this,
@@ -92,8 +93,9 @@ extensionApi.runtime.onMessage.addListener((message, sender, sendResponse) => {
 });
 
 async function handleCompletedDownload(download) {
-  const [versionedRules, settings] = await Promise.all([
+  const [versionedRules, archiveRules, settings] = await Promise.all([
     getEnabledVersionedRules(),
+    getEnabledArchiveRules(),
     getSettings()
   ]);
 
@@ -102,11 +104,13 @@ async function handleCompletedDownload(download) {
     downloadId: download.id,
     path: download.filename,
     versionedRules,
+    archiveRules,
     managedDirectories: settings.managedDirectories,
     archiveExtraction: settings.archiveExtraction,
     archiveLenient: settings.archiveLenient,
     archiveAllow7Zip: settings.archiveAllow7Zip,
-    archiveAllowSubfolders: settings.archiveAllowSubfolders
+    archiveAllowSubfolders: settings.archiveAllowSubfolders,
+    archiveRuleExtraction: settings.archiveRuleExtraction
   });
 
   if (!scan.ok) {
@@ -652,6 +656,24 @@ async function getEnabledVersionedRules() {
     .map((rule) => ({
       managedDirectory: rule.managedDirectory,
       pattern: rule.pattern
+    }));
+}
+
+async function getEnabledArchiveRules() {
+  const rules = await getRules();
+
+  return rules
+    .filter(
+      (rule) =>
+        rule.enabled &&
+        rule.type === "archiveExtraction" &&
+        typeof rule.managedDirectory === "string" &&
+        typeof rule.pattern === "string"
+    )
+    .map((rule) => ({
+      managedDirectory: rule.managedDirectory,
+      pattern: rule.pattern,
+      replaceExisting: rule.replaceExisting === true
     }));
 }
 

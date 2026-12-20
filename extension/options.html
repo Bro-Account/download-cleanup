@@ -111,6 +111,70 @@
             subfolder
           </span>
         </label>
+
+        <label class="setting-toggle">
+          <input id="archiveRuleExtractionEnabled" type="checkbox" />
+          <span>
+            Extract archives that match a manual extraction rule
+          </span>
+        </label>
+
+        <h3>Manual extraction rules</h3>
+
+        <p class="form-help">
+          When a completed archive matches one of these rules, its complete
+          contents are extracted into the download folder. Each top-level file
+          or folder inherits the archive's download time so the extracted set
+          stays together when sorted by date, while nested entries keep their
+          own timestamps. The archive is deleted afterwards.
+        </p>
+
+        <form id="addArchiveRuleForm">
+          <label class="form-field">
+            <span>Folder</span>
+            <input
+              id="newArchiveRuleDirectory"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="C:\Users\you\Documents\Downloads"
+              required
+            />
+          </label>
+
+          <label class="form-field">
+            <span>Archive pattern</span>
+            <input
+              id="newArchiveRulePattern"
+              type="text"
+              spellcheck="false"
+              autocomplete="off"
+              placeholder="SomeGame-&lt;version&gt;-setup.zip"
+              required
+            />
+          </label>
+
+          <label class="setting-toggle">
+            <input id="newArchiveRuleReplace" type="checkbox" />
+            <span>Replace existing files when extracting</span>
+          </label>
+
+          <div class="form-actions">
+            <button id="saveArchiveRuleButton" type="submit" disabled>
+              Save extraction rule
+            </button>
+          </div>
+
+          <p
+            id="addArchiveRuleMessage"
+            class="form-message"
+            role="status"
+          ></p>
+        </form>
+
+        <h3>Configured extraction rules</h3>
+
+        <div id="archiveRules"></div>
       </section>
 
       <section class="add-rule-card">
@@ -213,6 +277,13 @@
           paths in the exported file first with a search and replace. Note
           that backslashes are doubled inside JSON strings.
         </p>
+
+        <label class="setting-toggle">
+          <input id="importExistingFoldersOnly" type="checkbox" checked />
+          <span>
+            On import, keep only entries whose folders exist on this computer
+          </span>
+        </label>
 
         <div class="form-actions">
           <button id="exportSettingsButton" type="button">
