@@ -1272,17 +1272,17 @@ internal static class DownloadMatcher
     {
         return kind switch
         {
-            VersionKind.SegmentedNumeric =>
-                Regex.IsMatch(version, @"^\d+(?:[._-]\d+)+$"),
+            // Both numeric kinds share one shape: a segmented version can
+            // have a single part (27), and a compact version can be written
+            // with separators (22.3). The comparison below handles both.
+            VersionKind.SegmentedNumeric or VersionKind.CompactNumeric =>
+                Regex.IsMatch(version, @"^\d+(?:[._-]\d+)*$"),
 
             VersionKind.MixedAlphaNumeric =>
                 Regex.IsMatch(
                     version,
                     @"^(?:\d+[A-Za-z]+\d+|[A-Z]{1,4}\d+)$"
                 ),
-
-            VersionKind.CompactNumeric =>
-                Regex.IsMatch(version, @"^\d{2,}$"),
 
             _ => false
         };
@@ -1297,7 +1297,7 @@ internal static class DownloadMatcher
         {
             var comparison = kind switch
             {
-                VersionKind.SegmentedNumeric =>
+                VersionKind.SegmentedNumeric or VersionKind.CompactNumeric =>
                     CompareSegmentedNumericVersions(
                         candidateVersion,
                         downloadedVersion
@@ -1307,11 +1307,6 @@ internal static class DownloadMatcher
                     CompareMixedAlphaNumericVersions(
                         candidateVersion,
                         downloadedVersion
-                    ),
-
-                VersionKind.CompactNumeric =>
-                    BigInteger.Parse(candidateVersion).CompareTo(
-                        BigInteger.Parse(downloadedVersion)
                     ),
 
                 _ => 0
