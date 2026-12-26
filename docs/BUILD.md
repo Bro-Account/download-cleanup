@@ -44,9 +44,23 @@ artifacts in the cloud).
 
 ## Prerequisites
 
-The native helper is built with the .NET SDK.
+The native helper is built with the .NET 10 SDK (`native-host\DownloadCleanup.Host.csproj` targets `net10.0`).
 
-The helper targets .NET 10 (`native-host\DownloadCleanup.Host.csproj`). Verify the installed SDK:
+- Official download page: <https://dotnet.microsoft.com/download/dotnet/10.0>
+- Direct Windows x64 SDK installer (current 10.0.x): <https://builds.dotnet.microsoft.com/dotnet/Sdk/10.0.405/dotnet-sdk-10.0.405-win-x64.exe>
+- Linux: use the SDK for your distribution/architecture from the same download page, or the user-local script below.
+
+No admin rights or system-wide installation is needed. A user-local SDK install via the official `dotnet-install.ps1` is sufficient:
+
+```powershell
+Invoke-WebRequest https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:TEMP\dotnet-install.ps1"
+& "$env:TEMP\dotnet-install.ps1" -Channel 10.0 -InstallDir "$env:LOCALAPPDATA\Microsoft\dotnet"
+& "$env:LOCALAPPDATA\Microsoft\dotnet\dotnet.exe" --list-sdks
+```
+
+`install-native-host.ps1` probes the user-local SDK locations (`%LOCALAPPDATA%\Microsoft\dotnet`, `%USERPROFILE%\.dotnet`, and `%DOTNET_ROOT%`) even when a machine-wide runtime-only `dotnet.exe` on `PATH` shadows them.
+
+Verify the installed SDK:
 
 ```powershell
 dotnet --version
@@ -57,8 +71,6 @@ Expected output:
 ```text
 10.x.x
 ```
-
-A user-local SDK install (for example into `%LOCALAPPDATA%\Microsoft\dotnet` via the official `dotnet-install.ps1`) is sufficient; no system-wide installation or admin rights are needed.
 
 The browser extension uses plain JavaScript. No Node.js, npm, bundler, or frontend build process is required.
 

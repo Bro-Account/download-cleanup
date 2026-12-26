@@ -84,14 +84,36 @@ if ($ExtensionId -notmatch "^[a-p]{32}$") {
 
 $ErrorActionPreference = "Stop"
 
-$hasSdk = $false
+$dotnetExecutable = $null
 
-if (Get-Command dotnet -ErrorAction SilentlyContinue) {
-    # A dotnet.exe can also be a runtime-only installation; only a real
-    # SDK can rebuild the host.
-    $sdkList = @(dotnet --list-sdks 2>$null)
-    $hasSdk = $sdkList.Count -gt 0
+# A user-local SDK (for example %LOCALAPPDATA%\Microsoft\dotnet from
+# dotnet-install.ps1) is sufficient. It is often not first on PATH because a
+# machine-wide runtime-only dotnet.exe shadows it, so probe both locations.
+$dotnetCandidates = @("dotnet")
+
+if (-not [string]::IsNullOrWhiteSpace($env:DOTNET_ROOT)) {
+    $dotnetCandidates += Join-Path $env:DOTNET_ROOT "dotnet.exe"
 }
+
+$dotnetCandidates += Join-Path $env:LOCALAPPDATA "Microsoft\dotnet\dotnet.exe"
+$dotnetCandidates += Join-Path $env:USERPROFILE ".dotnet\dotnet.exe"
+
+foreach ($candidate in $dotnetCandidates) {
+    $command = Get-Command $candidate -ErrorAction SilentlyContinue
+
+    if (-not $command) {
+        continue
+    }
+
+    $sdkList = @(& $command.Source --list-sdks 2>$null)
+
+    if ($sdkList.Count -gt 0) {
+        $dotnetExecutable = $command.Source
+        break
+    }
+}
+
+$hasSdk = $null -ne $dotnetExecutable
 
 $sourceMissing = -not (Test-Path $sourceExe)
 $sourceStale = $false
@@ -132,7 +154,7 @@ if (($sourceMissing -or $sourceStale -or $Build) -and $hasSdk) {
     Push-Location (Join-Path $projectRoot "native-host")
 
     try {
-        dotnet publish -c Release -r win-x64 --self-contained true `
+        & $dotnetExecutable publish -c Release -r win-x64 --self-contained true `
             -p:PublishSingleFile=true -o (Join-Path $projectRoot "published-host") |
             Out-Null
 
